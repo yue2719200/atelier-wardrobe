@@ -1,0 +1,434 @@
+﻿{
+    "descente":  {
+                     "file":  "/brands/descente.svg",
+                     "monoDark":  true,
+                     "bytes":  5711,
+                     "source":  "wikimedia-search:File:Descente company logo.svg",
+                     "colorMode":  "mono-dark",
+                     "monoLight":  false,
+                     "aspect":  0.9
+                 },
+    "loewe":  {
+                  "file":  "/brands/loewe.svg",
+                  "monoDark":  true,
+                  "bytes":  9706,
+                  "source":  "wikimedia:File:Loewe logo.svg",
+                  "colorMode":  "mono-dark",
+                  "monoLight":  false,
+                  "aspect":  4.41
+              },
+    "dior":  {
+                 "file":  "/brands/dior.svg",
+                 "monoDark":  true,
+                 "bytes":  7587,
+                 "source":  "wikimedia:File:Dior Logo.svg",
+                 "colorMode":  "mono-dark",
+                 "monoLight":  false,
+                 "aspect":  2.31
+             },
+    "tommy-hilfiger":  {
+                           "file":  "/brands/tommy-hilfiger.svg",
+                           "monoDark":  false,
+                           "bytes":  188,
+                           "source":  "wikimedia:File:Tommy Hilfiger logo.svg",
+                           "colorMode":  "color",
+                           "monoLight":  false,
+                           "aspect":  1.5
+                       },
+    "lv":  {
+               "file":  "/brands/lv.svg",
+               "monoDark":  true,
+               "bytes":  9506,
+               "source":  "wikimedia:File:Louis Vuitton logo and wordmark.svg",
+               "colorMode":  "mono-dark",
+               "monoLight":  false,
+               "aspect":  0.83
+           },
+    "gucci":  {
+                  "file":  "/brands/gucci.svg",
+                  "monoDark":  true,
+                  "bytes":  3998,
+                  "source":  "wikimedia:File:Gucci Logo.svg",
+                  "colorMode":  "mono-dark",
+                  "monoLight":  false,
+                  "aspect":  6.24
+              },
+    "prada":  {
+                  "file":  "/brands/prada.svg",
+                  "monoDark":  true,
+                  "bytes":  2850,
+                  "source":  "wikimedia:File:Prada-Logo.svg",
+                  "colorMode":  "mono-dark",
+                  "monoLight":  false,
+                  "aspect":  6.44
+              },
+    "burberry":  {
+                     "file":  "/brands/burberry.svg",
+                     "monoDark":  true,
+                     "bytes":  2778,
+                     "source":  "wikimedia:File:Burberry Logo.svg",
+                     "colorMode":  "mono-dark",
+                     "monoLight":  false,
+                     "aspect":  6.32
+                 },
+    "balenciaga":  {
+                       "file":  "/brands/balenciaga.svg",
+                       "monoDark":  true,
+                       "bytes":  3696,
+                       "source":  "wikimedia:File:Balenciaga Logo.svg",
+                       "colorMode":  "mono-dark",
+                       "monoLight":  false,
+                       "aspect":  9.7
+                   },
+    "ysl":  {
+                "file":  "/brands/ysl.svg",
+                "monoDark":  true,
+                "bytes":  1769,
+                "source":  "wikimedia:File:Saint Laurent logo.svg",
+                "colorMode":  "mono-dark",
+                "monoLight":  false,
+                "aspect":  10.21
+            },
+    "margiela":  {
+                     "file":  "/brands/margiela.svg",
+                     "monoDark":  true,
+                     "bytes":  19949,
+                     "source":  "wikimedia:File:Maison Margiela logo.svg",
+                     "colorMode":  "mono-dark",
+                     "monoLight":  false,
+                     "aspect":  4.78
+                 },
+    "moncler":  {
+                    "file":  "/brands/moncler.svg",
+                    "monoDark":  true,
+                    "bytes":  3915,
+                    "source":  "wikimedia-search:File:Logo Moncler Group.svg",
+                    "colorMode":  "mono-dark",
+                    "monoLight":  false,
+                    "aspect":  4.17
+                },
+    "acne":  {
+                 "file":  "/brands/acne.svg",
+                 "monoDark":  true,
+                 "bytes":  3454,
+                 "source":  "wikimedia-search:File:Acne studios logo, 2021.svg",
+                 "colorMode":  "mono-dark",
+                 "monoLight":  false,
+                 "aspect":  7.29
+             },
+    "massimo-dutti":  {
+                          "file":  "/brands/massimo-dutti.svg",
+                          "monoDark":  true,
+                          "bytes":  8583,
+                          "source":  "wikimedia:File:Massimo Dutti logo.svg",
+                          "colorMode":  "mono-dark",
+                          "monoLight":  false,
+                          "aspect":  7.24
+                      },
+    "calvin-klein":  {
+                         "file":  "/brands/calvin-klein.svg",
+                         "monoDark":  true,
+                         "bytes":  1368,
+                         "source":  "wikimedia:File:Calvin klein logo.svg",
+                         "colorMode":  "mono-dark",
+                         "monoLight":  false,
+                         "aspect":  5.31
+                     },
+    "carhartt":  {
+                     "file":  "/brands/carhartt.svg",
+                     "monoDark":  false,
+                     "bytes":  11411,
+                     "source":  "wikimedia:File:Carhartt logo.svg",
+                     "colorMode":  "color",
+                     "monoLight":  false,
+                     "aspect":  0.95
+                 },
+    "supreme":  {
+                    "file":  "/brands/supreme.svg",
+                    "monoDark":  false,
+                    "bytes":  2343,
+                    "source":  "wikimedia:File:Supreme Logo.svg",
+                    "colorMode":  "color",
+                    "monoLight":  false,
+                    "aspect":  2.9
+                },
+    "brooks-brothers":  {
+                            "file":  "/brands/brooks-brothers.svg",
+                            "monoDark":  false,
+                            "bytes":  27425,
+                            "source":  "wikimedia:File:Brooks Brothers logo.svg",
+                            "colorMode":  "color",
+                            "monoLight":  false,
+                            "aspect":  5.03
+                        },
+    "tnf":  {
+                "file":  "/brands/tnf.svg",
+                "monoDark":  false,
+                "bytes":  13571,
+                "source":  "wikimedia:File:TheNorthFace logo.svg",
+                "colorMode":  "color",
+                "monoLight":  false,
+                "aspect":  1
+            },
+    "patagonia":  {
+                      "file":  "/brands/patagonia.svg",
+                      "monoDark":  true,
+                      "bytes":  11700,
+                      "source":  "wikimedia:File:Patagonia (Unternehmen) logo.svg",
+                      "colorMode":  "mono-dark",
+                      "monoLight":  false,
+                      "aspect":  5.13
+                  },
+    "salomon":  {
+                    "file":  "/brands/salomon.svg",
+                    "monoDark":  true,
+                    "bytes":  6756,
+                    "source":  "wikimedia:File:Salomon logo.svg",
+                    "colorMode":  "mono-dark",
+                    "monoLight":  false,
+                    "aspect":  1.6
+                },
+    "nike":  {
+                 "file":  "/brands/nike.svg",
+                 "monoDark":  true,
+                 "bytes":  966,
+                 "source":  "wikimedia:File:Logo NIKE.svg",
+                 "colorMode":  "mono-dark",
+                 "monoLight":  false,
+                 "aspect":  2.81
+             },
+    "adidas":  {
+                   "file":  "/brands/adidas.svg",
+                   "monoDark":  true,
+                   "bytes":  3630,
+                   "source":  "wikimedia:File:Adidas Logo.svg",
+                   "colorMode":  "mono-dark",
+                   "monoLight":  false,
+                   "aspect":  1.45
+               },
+    "new-balance":  {
+                        "file":  "/brands/new-balance.svg",
+                        "monoDark":  false,
+                        "bytes":  7729,
+                        "source":  "wikimedia:File:New Balance logo.svg",
+                        "colorMode":  "color",
+                        "monoLight":  false,
+                        "aspect":  1.81
+                    },
+    "asics":  {
+                  "file":  "/brands/asics.svg",
+                  "monoDark":  false,
+                  "bytes":  2924,
+                  "source":  "wikimedia:File:Asics Logo.svg",
+                  "colorMode":  "color",
+                  "monoLight":  false,
+                  "aspect":  2.84
+              },
+    "vans":  {
+                 "file":  "/brands/vans.svg",
+                 "monoDark":  true,
+                 "bytes":  6262,
+                 "source":  "wikimedia:File:Vans-logo.svg",
+                 "colorMode":  "mono-dark",
+                 "monoLight":  false,
+                 "aspect":  2.47
+             },
+    "converse":  {
+                     "file":  "/brands/converse.svg",
+                     "monoDark":  true,
+                     "bytes":  5603,
+                     "source":  "wikimedia:File:Converse logo.svg",
+                     "colorMode":  "mono-dark",
+                     "monoLight":  false,
+                     "aspect":  1.49
+                 },
+    "uniqlo":  {
+                   "file":  "/brands/uniqlo.svg",
+                   "monoDark":  false,
+                   "bytes":  4694,
+                   "source":  "wikimedia:File:UNIQLO logo.svg",
+                   "colorMode":  "color",
+                   "monoLight":  false,
+                   "aspect":  1
+               },
+    "muji":  {
+                 "file":  "/brands/muji.svg",
+                 "monoDark":  false,
+                 "bytes":  2692,
+                 "source":  "wikimedia:File:MUJI logo.svg",
+                 "colorMode":  "color",
+                 "monoLight":  false,
+                 "aspect":  1.54
+             },
+    "zara":  {
+                 "file":  "/brands/zara.svg",
+                 "monoDark":  true,
+                 "bytes":  3936,
+                 "source":  "wikimedia:File:Zara Logo.svg",
+                 "colorMode":  "mono-dark",
+                 "monoLight":  false,
+                 "aspect":  2.38
+             },
+    "decathlon":  {
+                      "file":  "/brands/decathlon.svg",
+                      "monoDark":  false,
+                      "bytes":  5158,
+                      "source":  "wikimedia:File:Decathlon Logo.svg",
+                      "colorMode":  "color",
+                      "monoLight":  false,
+                      "aspect":  4.02
+                  },
+    "ralph-lauren":  {
+                         "file":  "/brands/ralph-lauren.svg",
+                         "monoDark":  true,
+                         "bytes":  2085,
+                         "source":  "en.wikipedia:File:Ralph Lauren logo.svg",
+                         "colorMode":  "mono-dark",
+                         "monoLight":  false,
+                         "aspect":  13.87
+                     },
+    "lacoste":  {
+                    "file":  "/brands/lacoste.svg",
+                    "monoDark":  false,
+                    "bytes":  12011,
+                    "source":  "en.wikipedia:File:Lacoste logo.svg",
+                    "colorMode":  "color",
+                    "monoLight":  false,
+                    "aspect":  5.64
+                },
+    "thom-browne":  {
+                        "file":  "/brands/thom-browne.svg",
+                        "monoDark":  false,
+                        "bytes":  322,
+                        "source":  "official-site:http://www.thombrowne.com/cdn/shop/files/tb-logo-white-sides_8a495632-c6b2-48e8-b0b3-07daf676c4cc.svg?v=1739575232",
+                        "colorMode":  "color",
+                        "monoLight":  false,
+                        "aspect":  1.06
+                    },
+    "chanel":  {
+                   "file":  "/brands/chanel.svg",
+                   "monoDark":  true,
+                   "bytes":  4167,
+                   "source":  "en.wikipedia:File:Chanel logo-no words.svg",
+                   "colorMode":  "mono-dark",
+                   "monoLight":  false,
+                   "aspect":  0.87
+               },
+    "hermes":  {
+                   "file":  "/brands/hermes.svg",
+                   "monoDark":  false,
+                   "bytes":  16189,
+                   "source":  "worldvectorlogo:hermes-1",
+                   "colorMode":  "color",
+                   "monoLight":  false,
+                   "aspect":  1
+               },
+    "bottega-veneta":  {
+                           "file":  "/brands/bottega-veneta.svg",
+                           "source":  "worldvectorlogo:bottega-veneta",
+                           "colorMode":  "mono-dark",
+                           "monoDark":  true,
+                           "monoLight":  false,
+                           "aspect":  7.33,
+                           "bytes":  3007
+                       },
+    "ami":  {
+                "file":  "/brands/ami.svg",
+                "source":  "official:amiparis.com#icon-logo-coeur",
+                "colorMode":  "mono-dark",
+                "monoDark":  true,
+                "monoLight":  false,
+                "aspect":  0.61,
+                "bytes":  609
+            },
+    "stone-island":  {
+                         "file":  "/brands/stone-island.svg",
+                         "monoDark":  true,
+                         "bytes":  6146,
+                         "source":  "en.wikipedia:File:Stone-Island-Logo.svg",
+                         "colorMode":  "mono-dark",
+                         "monoLight":  false,
+                         "aspect":  2.74
+                     },
+    "theory":  {
+                   "file":  "/brands/theory.svg",
+                   "monoDark":  true,
+                   "bytes":  2048,
+                   "source":  "en.wikipedia:File:Theory (Clothing) Logo.svg",
+                   "colorMode":  "mono-dark",
+                   "monoLight":  false,
+                   "aspect":  4.24
+               },
+    "stussy":  {
+                   "file":  "/brands/stussy.svg",
+                   "monoDark":  true,
+                   "bytes":  22029,
+                   "source":  "en.wikipedia:File:Stussy Logo.svg",
+                   "colorMode":  "mono-dark",
+                   "monoLight":  false,
+                   "aspect":  1.42
+               },
+    "arcteryx":  {
+                     "file":  "/brands/arcteryx.svg",
+                     "monoDark":  true,
+                     "bytes":  49822,
+                     "source":  "en.wikipedia:File:ARC\u0027TERYX logo.svg",
+                     "colorMode":  "mono-dark",
+                     "monoLight":  false,
+                     "aspect":  1.64
+                 },
+    "kailas":  {
+                   "file":  "/brands/kailas.svg",
+                   "monoDark":  false,
+                   "bytes":  3577,
+                   "source":  "official-site:https://kailasgear.com/cdn/shop/t/129/assets/kds-nav-logo.svg?v=166720488888082725361797233116",
+                   "colorMode":  "mono-light",
+                   "monoLight":  true,
+                   "aspect":  1.11
+               },
+    "on-running":  {
+                       "file":  "/brands/on-running.svg",
+                       "source":  "worldvectorlogo:on-cloud-shoes",
+                       "colorMode":  "mono-dark",
+                       "monoDark":  true,
+                       "monoLight":  false,
+                       "aspect":  0.56,
+                       "bytes":  1932
+                   },
+    "ur":  {
+               "file":  "/brands/ur.svg",
+               "monoDark":  true,
+               "bytes":  2144,
+               "source":  "official-site:https://global.urbanrevivo.com//cdn//shop//files//LOGO_87bcc90c-ba80-43f3-870d-674ec2f7cfd4.svg?v=1797487181\\u0026width=405",
+               "colorMode":  "mono-dark",
+               "monoLight":  false,
+               "aspect":  12.33
+           },
+    "canada-goose":  {
+                         "file":  "/brands/canada-goose.svg",
+                         "source":  "commons:Canada Goose 2023 logo.svg",
+                         "colorMode":  "mono-dark",
+                         "monoDark":  true,
+                         "monoLight":  false,
+                         "aspect":  12.31,
+                         "bytes":  10523
+                     },
+    "kolon":  {
+                  "file":  "/brands/kolon.svg",
+                  "source":  "official:https://images3.kolonmall.com/upload/content/e34f8f2b-52cb-4ac5-83a3-3bdbcd7d464b/WM_logo_3.svg",
+                  "colorMode":  "mono-dark",
+                  "monoDark":  true,
+                  "monoLight":  false,
+                  "aspect":  6.67,
+                  "bytes":  6682
+              },
+    "lululemon":  {
+                      "file":  "/brands/lululemon.svg",
+                      "source":  "worldvectorlogo:lululemon-1",
+                      "colorMode":  "color",
+                      "monoDark":  false,
+                      "monoLight":  false,
+                      "aspect":  1,
+                      "bytes":  2114
+                  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "Atelier · 智能电子衣橱",
+  "short_name": "Atelier衣橱",
+  "description": "拍照与官方图一键抠图、正反面入库、3D旋转试衣台与智能穿搭助手",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F5F0",
+  "theme_color": "#181715",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,358 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Box,
+  CalendarDays,
+  CloudSun,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  Wind,
+} from 'lucide-react';
+import type {
+  AiSettings,
+  GarmentItem,
+  OutfitRecord,
+  OutfitSlots,
+  OutfitSuggestion,
+  StorageMode,
+  WearLogEntry,
+  WeatherInfo,
+} from '../types';
+import { OCCASION_OPTIONS } from '../data/taxonomy';
+import { generateAiStylistSuggestions, generateSmartSuggestions } from '../lib/recommender';
+import { GarmentImage } from './GarmentImage';
+
+interface SuggestionsViewProps {
+  mode: StorageMode;
+  items: GarmentItem[];
+  outfits: OutfitRecord[];
+  wearLogs: WearLogEntry[];
+  weather: WeatherInfo | null;
+  aiSettings: AiSettings;
+  onRefreshWeather: () => void;
+  onApplySlotsToStudio: (slots: OutfitSlots, outfit?: OutfitRecord) => void;
+  onDeleteOutfit: (id: string) => void;
+  onDeleteWearLog: (id: string) => void;
+  onOpenSettings: () => void;
+}
+
+export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
+  mode,
+  items,
+  outfits,
+  wearLogs,
+  weather,
+  aiSettings,
+  onRefreshWeather,
+  onApplySlotsToStudio,
+  onDeleteOutfit,
+  onDeleteWearLog,
+  onOpenSettings,
+}) => {
+  const [occasion, setOccasion] = useState(OCCASION_OPTIONS[0]);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiSuggestions, setAiSuggestions] = useState<OutfitSuggestion[]>([]);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const itemsById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+
+  const ruleSuggestions = useMemo(
+    () => generateSmartSuggestions(items, weather, occasion),
+    [items, weather, occasion]
+  );
+
+  const displaySuggestions = aiSuggestions.length > 0 ? aiSuggestions : ruleSuggestions;
+
+  const handleAskAi = async () => {
+    setAiError(null);
+    setAiLoading(true);
+    try {
+      const res = await generateAiStylistSuggestions(
+        aiSettings,
+        items,
+        weather,
+        aiPrompt.trim() || `今天打算${occasion}，请帮我搭配好看且合温度的衣服`
+      );
+      setAiSuggestions(res);
+    } catch (e) {
+      setAiError(e instanceof Error ? e.message : 'AI 造型师调用失败');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  return (
+    <div className="suggestions-page">
+      {/* 实时气象与推荐控制台 */}
+      <div className="weather-hero-card">
+        <div className="weather-left">
+          <div className="weather-city">
+            <MapPin size={15} />
+            <span>{weather?.city ?? '上海'}</span>
+            <button
+              type="button"
+              className="micro-icon"
+              onClick={onRefreshWeather}
+              title="刷新实时天气"
+            >
+              <RefreshCw size={13} />
+            </button>
+          </div>
+          {weather ? (
+            <div className="weather-main-row">
+              <span className="weather-temp">{weather.temp}°</span>
+              <div>
+                <div className="weather-desc">
+                  <CloudSun size={15} /> {weather.weatherLabel} · 体感 {weather.apparentTemp}°C
+                </div>
+                <div className="muted-xs">
+                  今日 {weather.tempMin}° / {weather.tempMax}° · 降水概率 {weather.precipProb}% ·{' '}
+                  <Wind size={11} style={{ display: 'inline' }} /> {weather.windSpeed} km/h
+                </div>
+              </div>
+            </div>
+          ) : (
+            <p className="muted-sm">暂未获取到实时天气，默认按当前季节给出搭配推荐</p>
+          )}
+        </div>
+
+        <div className="weather-right">
+          <label className="field-label">今日场合</label>
+          <div className="tag-wrap">
+            {OCCASION_OPTIONS.map((occ) => (
+              <button
+                key={occ}
+                type="button"
+                className={`mini-pill ${occasion === occ ? 'active' : ''}`}
+                onClick={() => {
+                  setOccasion(occ);
+                  setAiSuggestions([]);
+                }}
+              >
+                {occ}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 可选 AI 造型师对话条 */}
+      <div className="ai-bar-card">
+        <div className="ai-bar-head">
+          <div className="ai-bar-title">
+            <Sparkles size={16} />
+            <strong>AI 私人造型师</strong>
+            <span className="muted-xs">
+              {aiSettings.enabled
+                ? `已接入 ${aiSettings.model}（按需调用你自己的 API）`
+                : '当前使用免费内置色彩+温感引擎；也可在设置接入 Gemini / DeepSeek / 通义千问'}
+            </span>
+          </div>
+          {!aiSettings.enabled && (
+            <button type="button" className="btn btn-sm" onClick={onOpenSettings}>
+              配置 AI 接口
+            </button>
+          )}
+        </div>
+
+        {aiSettings.enabled && (
+          <div className="ai-input-row">
+            <input
+              type="text"
+              className="input-field"
+              placeholder="输入你的具体诉求，如：明天降温有小雨想通勤利落显瘦，或者帮我把这件羽绒服搭出休闲感…"
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleAskAi()}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={aiLoading}
+              onClick={handleAskAi}
+            >
+              {aiLoading ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
+              生成方案
+            </button>
+          </div>
+        )}
+        {aiError && <div className="alert-error mt-6">{aiError}</div>}
+      </div>
+
+      {/* 推荐搭配列表 */}
+      <div className="section-block">
+        <div className="section-header-row">
+          <h3>{aiSuggestions.length > 0 ? 'AI 定制搭配方案' : `智能推荐 · ${occasion}`}</h3>
+          {aiSuggestions.length > 0 && (
+            <button type="button" className="btn btn-sm" onClick={() => setAiSuggestions([])}>
+              切回免 Key 规则推荐
+            </button>
+          )}
+        </div>
+
+        {displaySuggestions.length === 0 ? (
+          <div className="empty-card">
+            <p>至少录入 1 件上装和 1 件下装（且处于「在柜可穿」状态），即可自动生成每日推荐搭配。</p>
+          </div>
+        ) : (
+          <div className="suggestion-grid">
+            {displaySuggestions.map((sug) => {
+              const slotItems = Object.values(sug.slots)
+                .map((id) => (id ? itemsById.get(id) : undefined))
+                .filter((x): x is GarmentItem => Boolean(x));
+              return (
+                <div key={sug.id} className="suggestion-card">
+                  <div className="sug-head">
+                    <div>
+                      <h4>{sug.title}</h4>
+                      <div className="tag-wrap mt-4">
+                        {sug.tags.map((t) => (
+                          <span key={t} className="tiny-badge">
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <span className="score-pill">{sug.score} 分</span>
+                  </div>
+
+                  <div className="sug-thumbs">
+                    {slotItems.map((it) => (
+                      <div key={it.id} className="sug-thumb-box" title={it.name}>
+                        <GarmentImage mode={mode} imageId={it.frontImageId} alt={it.name} />
+                        <span>{it.subCategory}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className="sug-reason">{sug.reason}</p>
+
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-block"
+                    onClick={() => onApplySlotsToStudio(sug.slots)}
+                  >
+                    <Box size={15} /> 上 3D 旋转台试穿
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* 穿衣日记时间轴 */}
+      <div className="section-block">
+        <div className="section-header-row">
+          <h3>
+            <CalendarDays size={16} style={{ display: 'inline', marginRight: 6, verticalAlign: -2 }} />
+            穿衣日记（{wearLogs.length} 条记录）
+          </h3>
+        </div>
+        {wearLogs.length === 0 ? (
+          <div className="empty-card">
+            <p>在「3D 试衣与穿搭」中点击「记今日穿着」，这里会自动按日期记录你的每日穿衣档案与气温。</p>
+          </div>
+        ) : (
+          <div className="suggestion-grid">
+            {wearLogs.slice(0, 12).map((log) => {
+              const wornItems = log.itemIds
+                .map((id) => itemsById.get(id))
+                .filter((x): x is GarmentItem => Boolean(x));
+              return (
+                <div key={log.id} className="suggestion-card">
+                  <div className="sug-head">
+                    <div>
+                      <h4>{log.date}</h4>
+                      {log.weatherSummary && <span className="tiny-badge">{log.weatherSummary}</span>}
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn-sm"
+                      onClick={() => onDeleteWearLog(log.id)}
+                      title="删除这条记录"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                  <div className="sug-thumbs">
+                    {wornItems.map((it) => (
+                      <div key={it.id} className="sug-thumb-box">
+                        <GarmentImage mode={mode} imageId={it.frontImageId} alt={it.name} />
+                        <span>{it.subCategory}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-block"
+                    onClick={() => onApplySlotsToStudio(log.slots)}
+                  >
+                    <Box size={15} /> 复穿这套上 3D 台
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* 已保存穿搭 Lookbook */}
+      <div className="section-block">
+        <div className="section-header-row">
+          <h3>我的穿搭 Lookbook（{outfits.length} 套）</h3>
+        </div>
+        {outfits.length === 0 ? (
+          <div className="empty-card">
+            <p>在「3D 试衣与穿搭」中搭好满意的造型后点击「保存穿搭」，这里会沉淀你的专属 Lookbook。</p>
+          </div>
+        ) : (
+          <div className="suggestion-grid">
+            {outfits.map((outfit) => {
+              const slotItems = Object.values(outfit.slots)
+                .map((id) => (id ? itemsById.get(id) : undefined))
+                .filter((x): x is GarmentItem => Boolean(x));
+              return (
+                <div key={outfit.id} className="suggestion-card">
+                  <div className="sug-head">
+                    <div>
+                      <h4>{outfit.name}</h4>
+                      <span className="tiny-badge">{outfit.occasion}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn-sm"
+                      onClick={() => onDeleteOutfit(outfit.id)}
+                      title="删除此穿搭"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                  <div className="sug-thumbs">
+                    {slotItems.map((it) => (
+                      <div key={it.id} className="sug-thumb-box">
+                        <GarmentImage mode={mode} imageId={it.frontImageId} alt={it.name} />
+                        <span>{it.subCategory}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {outfit.note && <p className="sug-reason">{outfit.note}</p>}
+                  <button
+                    type="button"
+                    className="btn btn-block"
+                    onClick={() => onApplySlotsToStudio(outfit.slots, outfit)}
+                  >
+                    <Box size={15} /> 载入 3D 台 / 画布
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

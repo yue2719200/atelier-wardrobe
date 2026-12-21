@@ -1,0 +1,484 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Archive,
+  Box,
+  CheckCircle2,
+  Edit3,
+  Eye,
+  EyeOff,
+  FlipHorizontal2,
+  Images,
+  Loader2,
+  Lock,
+  MapPin,
+  Plus,
+  Search,
+  Sparkles,
+  Tag,
+  Trash2,
+  WashingMachine,
+} from 'lucide-react';
+import type {
+  CategoryKey,
+  GarmentItem,
+  GarmentStatus,
+  SeasonKey,
+  StorageMode,
+} from '../types';
+import { CATEGORIES, CATEGORY_MAP, GARMENT_STATUSES, SEASONS, STATUS_MAP } from '../data/taxonomy';
+import { GarmentImage } from './GarmentImage';
+import { BrandLogo } from './BrandLogo';
+
+interface ClosetViewProps {
+  mode: StorageMode;
+  items: GarmentItem[];
+  onAddNew: () => void;
+  onBatchImport: () => void;
+  onEdit: (item: GarmentItem, initialSide?: 'front' | 'back') => void;
+  onDelete: (item: GarmentItem) => void;
+  onTryOn3D: (item: GarmentItem) => void;
+  onQuickStatusChange: (item: GarmentItem, nextStatus: GarmentStatus) => Promise<void>;
+  onSeedDemo: () => Promise<void>;
+}
+
+export const ClosetView: React.FC<ClosetViewProps> = ({
+  mode,
+  items,
+  onAddNew,
+  onBatchImport,
+  onEdit,
+  onDelete,
+  onTryOn3D,
+  onQuickStatusChange,
+  onSeedDemo,
+}) => {
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState<CategoryKey | 'all'>('all');
+  const [seasonFilter, setSeasonFilter] = useState<SeasonKey | 'all'>('all');
+  const [brandFilter, setBrandFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<GarmentStatus | 'all'>('all');
+  const [locationFilter, setLocationFilter] = useState<string>('all');
+  const [showPrivate, setShowPrivate] = useState(false);
+  const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
+  const [seeding, setSeeding] = useState(false);
+
+  const privateCount = useMemo(() => items.filter((i) => i.isPrivate).length, [items]);
+  const totalPieces = useMemo(
+    () => items.reduce((sum, i) => sum + (i.quantity || 1), 0),
+    [items]
+  );
+  const laundryCount = useMemo(
+    () => items.filter((i) => i.status === 'laundry' || i.status === 'dry_clean').length,
+    [items]
+  );
+  const dualSideCount = useMemo(() => items.filter((i) => Boolean(i.backImageId)).length, [items]);
+
+  const brandsWithCount = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of items) {
+      if (item.isPrivate && !showPrivate) continue;
+      const b = item.brand || '未填品牌';
+      map.set(b, (map.get(b) ?? 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [items, showPrivate]);
+
+  const locationsWithCount = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of items) {
+      const loc = item.storageLocation || CATEGORY_MAP[item.category].defaultLocation;
+      map.set(loc, (map.get(loc) ?? 0) + (item.quantity || 1));
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((item) => {
+      if (item.isPrivate && !showPrivate && catFilter !== 'innerwear') return false;
+      if (catFilter !== 'all' && item.category !== catFilter) return false;
+      if (seasonFilter !== 'all' && !item.seasons.includes(seasonFilter)) return false;
+      if (brandFilter !== 'all' && item.brand !== brandFilter) return false;
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (locationFilter !== 'all' && item.storageLocation !== locationFilter) return false;
+      if (q) {
+        const hay = `${item.name} ${item.subCategory} ${item.brand} ${item.colorName} ${item.storageLocation} ${item.material ?? ''} ${item.note ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    items,
+    showPrivate,
+    catFilter,
+    seasonFilter,
+    brandFilter,
+    statusFilter,
+    locationFilter,
+    search,
+  ]);
+
+  const handleSeed = async () => {
+    setSeeding(true);
+    try {
+      await onSeedDemo();
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  return (
+    <div className="closet-page">
+      <div className="metrics-strip">
+        <div className="metric-box">
+          <strong>
+            {items.length} <small className="metric-sub">({totalPieces}件/双)</small>
+          </strong>
+          <span>全衣物收纳总数</span>
+        </div>
+        <div className="metric-box">
+          <strong>{laundryCount}</strong>
+          <span>待洗 / 干洗中</span>
+        </div>
+        <div className="metric-box">
+          <strong>{dualSideCount}</strong>
+          <span>双面 3D 可翻看</span>
+        </div>
+        <div className="metric-box">
+          <strong>{brandsWithCount.length}</strong>
+          <span>收纳品牌数</span>
+        </div>
+      </div>
+
+      <div className="filter-panel">
+        <div className="filter-top-row">
+          <div className="search-box">
+            <Search size={15} />
+            <input
+              type="search"
+              placeholder="搜羽绒服、中筒袜、围巾、品牌、收纳位置、材质…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          <select
+            className="select-sm"
+            value={brandFilter}
+            onChange={(e) => setBrandFilter(e.target.value)}
+            aria-label="按品牌筛选"
+          >
+            <option value="all">全部品牌 ({brandsWithCount.length})</option>
+            {brandsWithCount.map(([b, cnt]) => (
+              <option key={b} value={b}>
+                {b} ({cnt})
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select-sm"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as GarmentStatus | 'all')}
+            aria-label="按状态筛选"
+          >
+            <option value="all">全部状态</option>
+            {GARMENT_STATUSES.map((st) => (
+              <option key={st.key} value={st.key}>
+                {st.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select-sm"
+            value={locationFilter}
+            onChange={(e) => setLocationFilter(e.target.value)}
+            aria-label="按收纳位置筛选"
+          >
+            <option value="all">全部收纳位置</option>
+            {locationsWithCount.map(([loc, cnt]) => (
+              <option key={loc} value={loc}>
+                {loc} ({cnt})
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className={`btn btn-sm ${showPrivate ? 'btn-accent' : ''}`}
+            onClick={() => setShowPrivate((v) => !v)}
+          >
+            {showPrivate ? <Eye size={14} /> : <EyeOff size={14} />}
+            <span>{showPrivate ? '已显私密' : `隐藏私密(${privateCount})`}</span>
+          </button>
+
+          <button type="button" className="btn btn-sm btn-accent" onClick={onBatchImport}>
+            <Images size={14} /> 批量导入
+          </button>
+        </div>
+
+        <div className="filter-chips-row">
+          <button
+            type="button"
+            className={`filter-pill ${catFilter === 'all' ? 'active' : ''}`}
+            onClick={() => setCatFilter('all')}
+          >
+            全部
+          </button>
+          {CATEGORIES.map((c) => {
+            const count = items.filter(
+              (i) => i.category === c.key && (showPrivate || !i.isPrivate || c.key === 'innerwear')
+            ).length;
+            return (
+              <button
+                key={c.key}
+                type="button"
+                className={`filter-pill ${catFilter === c.key ? 'active' : ''}`}
+                onClick={() => {
+                  setCatFilter(c.key);
+                  if (c.key === 'innerwear') setShowPrivate(true);
+                }}
+              >
+                {c.shortLabel}
+                <span className="pill-count">{count}</span>
+              </button>
+            );
+          })}
+
+          <span className="filter-sep" />
+
+          <button
+            type="button"
+            className={`filter-pill ${seasonFilter === 'all' ? 'active' : ''}`}
+            onClick={() => setSeasonFilter('all')}
+          >
+            四季
+          </button>
+          {SEASONS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              className={`filter-pill ${seasonFilter === s.key ? 'active' : ''}`}
+              onClick={() => setSeasonFilter(s.key)}
+            >
+              {s.short}
+            </button>
+          ))}
+        </div>
+
+        {brandsWithCount.length > 0 && (
+          <div className="brand-filter-strip">
+            <button
+              type="button"
+              className={`brand-strip-pill ${brandFilter === 'all' ? 'active' : ''}`}
+              onClick={() => setBrandFilter('all')}
+            >
+              全部品牌
+            </button>
+            {brandsWithCount.slice(0, 14).map(([b, cnt]) => (
+              <button
+                key={b}
+                type="button"
+                className={`brand-strip-pill ${brandFilter === b ? 'active' : ''}`}
+                onClick={() => setBrandFilter(brandFilter === b ? 'all' : b)}
+              >
+                <BrandLogo brand={b} size={16} />
+                <span>{b}</span>
+                <small>{cnt}</small>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {items.length === 0 ? (
+        <div className="hero-empty-state">
+          <div className="hero-empty-badge">ATELIER WARDROBE & INVENTORY</div>
+          <h2>全衣物管理 + 3D 立体穿搭助手</h2>
+          <p>
+            把外套、短袖、裤装、袜子、围巾、帽子、鞋包乃至内衣统统收纳进云端衣橱。记录每件衣物的存放位置、待洗/换季状态和穿次，并在 3D 旋转台自由叠穿。
+          </p>
+          <div className="hero-empty-actions">
+            <button type="button" className="btn btn-primary btn-lg" onClick={onAddNew}>
+              <Plus size={18} /> 单件拍照 / 精修入库
+            </button>
+            <button type="button" className="btn btn-accent btn-lg" onClick={onBatchImport}>
+              <Images size={17} /> 批量极速导入多张官图
+            </button>
+            <button type="button" className="btn btn-lg" disabled={seeding} onClick={handleSeed}>
+              {seeding ? <Loader2 size={17} className="spin" /> : <Sparkles size={17} />}
+              {seeding ? '正在生成 7 件双面样衣…' : '一键载入 7 件双面样衣体验'}
+            </button>
+          </div>
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="empty-card">
+          <p>当前筛选条件下没有找到匹配的衣物，试试重置筛选或录入新单品。</p>
+        </div>
+      ) : (
+        <div className="closet-grid">
+          {filteredItems.map((item, idx) => {
+            const isFlipped = Boolean(flippedIds[item.id]) && Boolean(item.backImageId);
+            const unit = CATEGORY_MAP[item.category].unitLabel;
+            const statusMeta = STATUS_MAP[item.status] || STATUS_MAP.in_closet;
+            const isInCloset = item.status === 'in_closet';
+
+            return (
+              <article
+                key={item.id}
+                className={`garment-card card-reveal ${!isInCloset ? 'card-not-ready' : ''}`}
+                style={{ '--card-delay': `${Math.min(idx, 12) * 32}ms` } as React.CSSProperties}
+              >
+                <div className="garment-card-visual">
+                  {/* 3D 实体双面翻转容器 */}
+                  <div className={`flip-card-inner ${isFlipped ? 'is-flipped' : ''}`}>
+                    <div className="flip-face flip-front">
+                      <GarmentImage
+                        mode={mode}
+                        imageId={item.frontImageId}
+                        alt={item.name}
+                        className="garment-card-img"
+                      />
+                    </div>
+                    {item.backImageId && (
+                      <div className="flip-face flip-back">
+                        <GarmentImage
+                          mode={mode}
+                          imageId={item.backImageId}
+                          alt={`${item.name} 背面`}
+                          className="garment-card-img"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="card-badges-tl">
+                    <span className="cat-badge">{item.subCategory}</span>
+                    {item.quantity > 1 && (
+                      <span className="qty-badge">
+                        ×{item.quantity}
+                        {unit}
+                      </span>
+                    )}
+                    {item.isPrivate && (
+                      <span className="private-badge" title="私密衣物">
+                        <Lock size={11} />
+                      </span>
+                    )}
+                  </div>
+
+                  {!isInCloset && (
+                    <span className={`status-corner-badge st-${item.status}`}>
+                      {statusMeta.short}
+                    </span>
+                  )}
+
+                  {item.backImageId ? (
+                    <button
+                      type="button"
+                      className={`flip-pill ${isFlipped ? 'active' : ''}`}
+                      onClick={() =>
+                        setFlippedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                      }
+                      title="3D 翻转查看正反面"
+                    >
+                      <FlipHorizontal2 size={12} />
+                      <span>{isFlipped ? '背面' : '正面'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="flip-pill subtle"
+                      onClick={() => onEdit(item, 'back')}
+                      title="补充背面图用于 3D 背面展示"
+                    >
+                      +背面
+                    </button>
+                  )}
+                </div>
+
+                <div className="garment-card-body">
+                  <div className="card-title-row">
+                    <h4 title={item.name}>{item.name}</h4>
+                    <span
+                      className="color-dot"
+                      style={{ backgroundColor: item.colorHex }}
+                      title={item.colorName}
+                    />
+                  </div>
+                  <div className="card-meta-row">
+                    <span className="brand-text" title={item.brand}>
+                      <BrandLogo brand={item.brand} size={18} />
+                      <span>{item.brand}</span>
+                    </span>
+                    <span className="season-tags">
+                      {item.seasons.map((s) => SEASONS.find((x) => x.key === s)?.short).join('·')}
+                    </span>
+                  </div>
+                  <div className="card-sub-row">
+                    <span className="loc-text" title={item.storageLocation}>
+                      <MapPin size={10} /> {item.storageLocation}
+                    </span>
+                    <span>穿 {item.wearCount} 次</span>
+                  </div>
+                </div>
+
+                <div className="garment-card-actions">
+                  {!item.isPrivate && item.category !== 'innerwear' && (
+                    <button
+                      type="button"
+                      className="card-act-btn primary"
+                      onClick={() => onTryOn3D(item)}
+                      title="穿上 3D 旋转台"
+                    >
+                      <Box size={13} /> 试穿
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="card-act-btn"
+                    onClick={() =>
+                      onQuickStatusChange(item, isInCloset ? 'laundry' : 'in_closet')
+                    }
+                    title={isInCloset ? '标记为待洗' : '洗完/启封回柜'}
+                  >
+                    {isInCloset ? (
+                      <>
+                        <WashingMachine size={13} /> 待洗
+                      </>
+                    ) : item.status === 'stored' ? (
+                      <>
+                        <Archive size={13} /> 启封
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={13} /> 回柜
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="card-act-btn"
+                    onClick={() => onEdit(item, 'front')}
+                    title="编辑详情"
+                  >
+                    <Edit3 size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="card-act-btn danger"
+                    onClick={() => onDelete(item)}
+                    title="删除此件"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

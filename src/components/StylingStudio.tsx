@@ -1,0 +1,499 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  CheckCircle2,
+  Dices,
+  Layers,
+  Lock,
+  Save,
+  Trash2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import type {
+  BodyShapeKey,
+  CanvasPlacement,
+  CategoryKey,
+  GarmentItem,
+  OutfitRecord,
+  OutfitSlots,
+  SeasonKey,
+  StorageMode,
+  TempKey,
+  WeatherInfo,
+} from '../types';
+import { OCCASION_OPTIONS, SEASONS, TEMP_RANGES } from '../data/taxonomy';
+import { generateRandomOutfit } from '../lib/recommender';
+import { ThreeMannequinStage } from './ThreeMannequinStage';
+import { CanvasCollageStage } from './CanvasCollageStage';
+import { GarmentImage } from './GarmentImage';
+import { BrandLogo } from './BrandLogo';
+
+interface StylingStudioProps {
+  mode: StorageMode;
+  theme: 'light' | 'dark';
+  bodyShape: BodyShapeKey;
+  items: GarmentItem[];
+  slots: OutfitSlots;
+  placements: CanvasPlacement[];
+  weather: WeatherInfo | null;
+  onChangeSlots: (slots: OutfitSlots, autoRebuildPlacements?: boolean) => void;
+  onChangePlacements: (placements: CanvasPlacement[]) => void;
+  onChangeBodyShape: (shape: BodyShapeKey) => void;
+  onSaveOutfit: (record: OutfitRecord) => Promise<void>;
+  onMarkWornToday: (itemIds: string[], currentSlots: OutfitSlots) => Promise<void>;
+  onEditItemBack: (item: GarmentItem) => void;
+  onSaveFitAdjust: (itemId: string, fitAdjust: { yOffset: number; scale: number }) => Promise<void>;
+}
+
+const SLOT_DEFS: { key: keyof OutfitSlots; cat: CategoryKey; label: string }[] = [
+  { key: 'outerwear', cat: 'outerwear', label: '外套' },
+  { key: 'top', cat: 'top', label: '上装' },
+  { key: 'bottom', cat: 'bottom', label: '下装' },
+  { key: 'socks', cat: 'socks', label: '袜子' },
+  { key: 'shoes', cat: 'shoes', label: '鞋履' },
+  { key: 'scarf_hat', cat: 'scarf_hat', label: '围巾帽' },
+  { key: 'bag_acc', cat: 'bag_acc', label: '包配' },
+];
+
+export function buildDefaultPlacements(slots: OutfitSlots): CanvasPlacement[] {
+  const list: CanvasPlacement[] = [];
+  if (slots.top) {
+    list.push({ itemId: slots.top, side: 'front', x: 38, y: 31, scale: 0.96, rotation: -2, zIndex: 2 });
+  }
+  if (slots.outerwear) {
+    list.push({
+      itemId: slots.outerwear,
+      side: 'front',
+      x: slots.top ? 61 : 48,
+      y: 33,
+      scale: 1.05,
+      rotation: 3,
+      zIndex: 4,
+    });
+  }
+  if (slots.scarf_hat) {
+    list.push({ itemId: slots.scarf_hat, side: 'front', x: 82, y: 20, scale: 0.66, rotation: 6, zIndex: 7 });
+  }
+  if (slots.bottom) {
+    list.push({ itemId: slots.bottom, side: 'front', x: 47, y: 68, scale: 1.0, rotation: 0, zIndex: 3 });
+  }
+  if (slots.socks) {
+    list.push({ itemId: slots.socks, side: 'front', x: 74, y: 63, scale: 0.56, rotation: 5, zIndex: 5 });
+  }
+  if (slots.shoes) {
+    list.push({ itemId: slots.shoes, side: 'front', x: 78, y: 82, scale: 0.74, rotation: -5, zIndex: 6 });
+  }
+  if (slots.bag_acc) {
+    list.push({ itemId: slots.bag_acc, side: 'front', x: 20, y: 69, scale: 0.72, rotation: -4, zIndex: 6 });
+  }
+  return list;
+}
+
+export const StylingStudio: React.FC<StylingStudioProps> = ({
+  mode,
+  theme,
+  bodyShape,
+  items,
+  slots,
+  placements,
+  weather,
+  onChangeSlots,
+  onChangePlacements,
+  onChangeBodyShape,
+  onSaveOutfit,
+  onMarkWornToday,
+  onEditItemBack,
+  onSaveFitAdjust,
+}) => {
+  const [stageMode, setStageMode] = useState<'3d' | '2d'>('3d');
+  const [activeSlot, setActiveSlot] = useState<keyof OutfitSlots>('top');
+  const [lockedSlots, setLockedSlots] = useState<Partial<Record<keyof OutfitSlots, boolean>>>({});
+  const [randSeason, setRandSeason] = useState<SeasonKey | 'all'>('all');
+  const [randTemp, setRandTemp] = useState<TempKey | 'all'>('all');
+  const [showUnavailable, setShowUnavailable] = useState(false);
+  const [shuffling, setShuffling] = useState(false);
+  const [showSaveDialog, setShowSaveDialog] = useState(false);
+  const [lookName, setLookName] = useState('');
+  const [lookOccasion, setLookOccasion] = useState(OCCASION_OPTIONS[0]);
+  const [lookNote, setLookNote] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const shuffleTimersRef = useRef<number[]>([]);
+
+  const itemsById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const readyItems = useMemo(
+    () => items.filter((i) => !i.isPrivate && i.category !== 'innerwear' && i.status === 'in_closet'),
+    [items]
+  );
+
+  const activeSlotCat = SLOT_DEFS.find((s) => s.key === activeSlot)?.cat ?? 'top';
+  const unavailableCountInSlot = useMemo(
+    () =>
+      items.filter(
+        (i) => !i.isPrivate && i.category === activeSlotCat && i.status !== 'in_closet'
+      ).length,
+    [items, activeSlotCat]
+  );
+
+  const pickerItems = useMemo(
+    () =>
+      items.filter(
+        (i) =>
+          !i.isPrivate &&
+          i.category === activeSlotCat &&
+          (showUnavailable || i.status === 'in_closet')
+      ),
+    [items, activeSlotCat, showUnavailable]
+  );
+
+  const selectedIds = useMemo(
+    () => Object.values(slots).filter((v): v is string => Boolean(v)),
+    [slots]
+  );
+
+  /** 老虎机滚动盲盒洗牌动效：未锁定槽位快速连跳 4 帧后定格 */
+  const handleRandomShuffle = () => {
+    shuffleTimersRef.current.forEach((id) => window.clearTimeout(id));
+    shuffleTimersRef.current = [];
+
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const opts = { season: randSeason, temp: randTemp };
+    if (reduceMotion) {
+      onChangeSlots(generateRandomOutfit(items, lockedSlots, slots, opts), true);
+      return;
+    }
+
+    setShuffling(true);
+    const steps = 4;
+    for (let i = 0; i < steps; i++) {
+      const tid = window.setTimeout(() => {
+        const next = generateRandomOutfit(items, lockedSlots, slots, opts);
+        onChangeSlots(next, true);
+        if (i === steps - 1) {
+          setShuffling(false);
+        }
+      }, i * 85);
+      shuffleTimersRef.current.push(tid);
+    }
+  };
+
+  const handleToggleLock = (key: keyof OutfitSlots) => {
+    setLockedSlots((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleSelectItemForSlot = (item: GarmentItem) => {
+    const next: OutfitSlots = { ...slots, [activeSlot]: item.id };
+    onChangeSlots(next, true);
+  };
+
+  const handleClearSlot = (key: keyof OutfitSlots) => {
+    const next: OutfitSlots = { ...slots };
+    delete next[key];
+    onChangeSlots(next, true);
+  };
+
+  const handleSaveSubmit = async () => {
+    if (selectedIds.length === 0) return;
+    setSaving(true);
+    try {
+      const seasonSet = new Set<SeasonKey>();
+      selectedIds.forEach((id) => {
+        itemsById.get(id)?.seasons.forEach((s) => seasonSet.add(s));
+      });
+      const record: OutfitRecord = {
+        id: `look_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`,
+        name: lookName.trim() || `${lookOccasion}穿搭 ${new Date().toLocaleDateString('zh-CN')}`,
+        occasion: lookOccasion,
+        seasons: seasonSet.size ? Array.from(seasonSet) : ['spring', 'autumn'],
+        slots: { ...slots },
+        placements: placements.length ? placements : buildDefaultPlacements(slots),
+        note: lookNote.trim() || undefined,
+        createdAt: new Date().toISOString(),
+      };
+      await onSaveOutfit(record);
+      setShowSaveDialog(false);
+      setLookName('');
+      setLookNote('');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="studio-layout">
+      <div className="studio-stage-col">
+        <div className="studio-mode-bar">
+          <div className="seg-group seg-lg">
+            <button
+              type="button"
+              className={`seg-btn ${stageMode === '3d' ? 'active' : ''}`}
+              onClick={() => setStageMode('3d')}
+            >
+              <Box size={15} /> 3D 旋转试衣台
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${stageMode === '2d' ? 'active' : ''}`}
+              onClick={() => setStageMode('2d')}
+            >
+              <Layers size={15} /> 2D 自由拼贴画布
+            </button>
+          </div>
+
+          <div className="studio-top-actions">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={selectedIds.length === 0}
+              onClick={() => onMarkWornToday(selectedIds, slots)}
+            >
+              <CheckCircle2 size={14} /> 记今日穿着
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={selectedIds.length === 0}
+              onClick={() => setShowSaveDialog(true)}
+            >
+              <Save size={14} /> 保存穿搭
+            </button>
+          </div>
+        </div>
+
+        {stageMode === '3d' ? (
+          <ThreeMannequinStage
+            mode={mode}
+            theme={theme}
+            bodyShape={bodyShape}
+            slots={slots}
+            itemsById={itemsById}
+            weather={weather}
+            onChangeBodyShape={onChangeBodyShape}
+            onEditItemBack={onEditItemBack}
+            onSaveFitAdjust={onSaveFitAdjust}
+          />
+        ) : (
+          <CanvasCollageStage
+            mode={mode}
+            placements={placements}
+            itemsById={itemsById}
+            onChangePlacements={onChangePlacements}
+            onResetLayout={() => onChangePlacements(buildDefaultPlacements(slots))}
+          />
+        )}
+      </div>
+
+      <div className="studio-controls-col">
+        <div className="panel-card">
+          <div className="panel-head-row">
+            <div>
+              <h3>随意穿搭 · 7 部位盲盒</h3>
+              <p className="muted-xs">融入袜子、围巾帽饰与包袋；点锁固定单品后摇奖换搭</p>
+            </div>
+            <button
+              type="button"
+              className={`btn btn-accent ${shuffling ? 'is-shuffling-btn' : ''}`}
+              onClick={handleRandomShuffle}
+              disabled={readyItems.length === 0 || shuffling}
+            >
+              <Dices size={16} className={shuffling ? 'spin' : ''} />{' '}
+              {shuffling ? '抽搭中…' : '随便搭一套'}
+            </button>
+          </div>
+
+          <div className="shuffle-filters">
+            <select
+              className="select-sm"
+              value={randSeason}
+              onChange={(e) => setRandSeason(e.target.value as SeasonKey | 'all')}
+            >
+              <option value="all">全部季节</option>
+              {SEASONS.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            <select
+              className="select-sm"
+              value={randTemp}
+              onChange={(e) => setRandTemp(e.target.value as TempKey | 'all')}
+            >
+              <option value="all">全部气温</option>
+              {TEMP_RANGES.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {t.label} ({t.rangeText})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onChangeSlots({}, true)}
+              disabled={selectedIds.length === 0}
+            >
+              <Trash2 size={13} /> 清空全身
+            </button>
+          </div>
+
+          <div className="slot-grid slot-grid-7">
+            {SLOT_DEFS.map((slotDef) => {
+              const item = slots[slotDef.key] ? itemsById.get(slots[slotDef.key]!) : null;
+              const isLocked = Boolean(lockedSlots[slotDef.key]);
+              const isActive = activeSlot === slotDef.key;
+              return (
+                <div
+                  key={slotDef.key}
+                  className={`slot-tile ${isActive ? 'active' : ''} ${shuffling && !isLocked ? 'slot-rolling' : ''}`}
+                  onClick={() => setActiveSlot(slotDef.key)}
+                >
+                  <div className="slot-tile-head">
+                    <span>{slotDef.label}</span>
+                    <div className="slot-tile-icons" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className={`micro-icon ${isLocked ? 'locked' : ''}`}
+                        onClick={() => handleToggleLock(slotDef.key)}
+                        title={isLocked ? '取消锁定' : '随机时锁定此槽位'}
+                      >
+                        {isLocked ? <Lock size={11} /> : <Unlock size={11} />}
+                      </button>
+                      {item && (
+                        <button
+                          type="button"
+                          className="micro-icon"
+                          onClick={() => handleClearSlot(slotDef.key)}
+                          title="脱下此件"
+                        >
+                          <X size={11} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="slot-tile-thumb">
+                    {item ? (
+                      <GarmentImage mode={mode} imageId={item.frontImageId} alt={item.name} />
+                    ) : (
+                      <span className="muted-xs">+ 选</span>
+                    )}
+                  </div>
+                  <div className="slot-tile-name">{item ? item.subCategory : '空'}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="panel-card picker-card">
+          <div className="panel-head-row">
+            <h4>
+              挑选「{SLOT_DEFS.find((s) => s.key === activeSlot)?.label}」（{pickerItems.length}）
+            </h4>
+            {unavailableCountInSlot > 0 && (
+              <button
+                type="button"
+                className="tiny-chip"
+                onClick={() => setShowUnavailable((v) => !v)}
+              >
+                {showUnavailable
+                  ? '仅看在柜可穿'
+                  : `另有 ${unavailableCountInSlot} 件待洗/封存`}
+              </button>
+            )}
+          </div>
+
+          {pickerItems.length === 0 ? (
+            <div className="empty-inline">
+              暂无可用的「{SLOT_DEFS.find((s) => s.key === activeSlot)?.label}」，点顶部「+ 录入衣物」添加吧。
+            </div>
+          ) : (
+            <div className="picker-grid">
+              {pickerItems.map((item) => {
+                const isSelected = slots[activeSlot] === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`picker-item ${isSelected ? 'selected' : ''} ${item.status !== 'in_closet' ? 'dimmed' : ''}`}
+                    onClick={() => handleSelectItemForSlot(item)}
+                  >
+                    <div className="picker-thumb">
+                      <GarmentImage mode={mode} imageId={item.frontImageId} alt={item.name} />
+                      {item.backImageId && <span className="badge-3d">双面</span>}
+                    </div>
+                    <div className="picker-title">{item.name}</div>
+                    <div className="picker-sub picker-brand-line">
+                      <BrandLogo brand={item.brand} size={14} />
+                      <span>
+                        {item.brand} · {item.colorName}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {showSaveDialog && (
+        <div className="modal-backdrop" onClick={() => setShowSaveDialog(false)}>
+          <div className="modal-sheet modal-sheet-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>保存此套穿搭方案</h3>
+              <button className="icon-btn" onClick={() => setShowSaveDialog(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="form-section">
+                <label className="field-label">方案名称</label>
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="如：冬季通勤羽绒+羊绒围巾"
+                  value={lookName}
+                  onChange={(e) => setLookName(e.target.value)}
+                />
+              </div>
+              <div className="form-section">
+                <label className="field-label">适用场合</label>
+                <div className="tag-wrap">
+                  {OCCASION_OPTIONS.map((occ) => (
+                    <button
+                      key={occ}
+                      type="button"
+                      className={`mini-pill ${lookOccasion === occ ? 'active' : ''}`}
+                      onClick={() => setLookOccasion(occ)}
+                    >
+                      {occ}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="form-section">
+                <label className="field-label">备注（选填）</label>
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="如：配白色中筒袜更显比例"
+                  value={lookNote}
+                  onChange={(e) => setLookNote(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setShowSaveDialog(false)}>
+                取消
+              </button>
+              <button className="btn btn-primary" disabled={saving} onClick={handleSaveSubmit}>
+                <Save size={15} /> {saving ? '保存中…' : '保存至穿搭集'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
