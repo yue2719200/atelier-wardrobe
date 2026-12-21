@@ -1,13 +1,63 @@
+<div align="center">
+
+![Atelier 智能电子衣橱与 3D 穿搭助手](./docs/media/hero-banner.png)
+
 # Atelier · 智能电子衣橱与 3D 穿搭助手
 
-跨平台 PWA 网页应用 + Cloudflare Workers & KV（免费 1 GB 额度，免绑信用卡）全栈私人电子衣橱，兼顾**全衣物资产管理**与**双面 3D 穿搭试衣台**。电脑、iPhone、Android 浏览器打开即用，也可添加到主屏幕获得类原生 App 体验。
+**跨平台 PWA 网页应用 + Cloudflare Workers & KV（1 GB 免费存储，免绑信用卡）全栈私人电子衣橱**
+
+[![React 19](https://img.shields.io/badge/React-19-181715?style=flat-square&logo=react)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Three.js](https://img.shields.io/badge/Three.js-3D%20Runway-000000?style=flat-square&logo=threedotjs)](https://threejs.org/)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20KV-F38020?style=flat-square&logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-b8936a?style=flat-square)](./LICENSE)
+
+电脑、iPhone、Android 浏览器打开即用，添加到主屏幕即可获得原生 App 级体验。
+
+</div>
+
+---
+
+## 动态演示与软件介绍视频
+
+> 🎬 **28 秒完整软件介绍推广视频（含原创极简配乐）**：点击查看 / 下载 [`docs/media/atelier-promo.mp4`](./docs/media/atelier-promo.mp4)（2.45 MB，H.264 + AAC）
+
+<div align="center">
+
+![Atelier 360° 立体双面 3D 试衣台实时演示](./docs/media/atelier-demo.gif)
+
+*360° 拖拽旋转双面试衣台 · 7 部位叠穿（含袜子、围巾/帽饰与包袋）· 棚拍聚光与微光粒子*
+
+</div>
+
+---
+
+## 界面实拍画廊
+
+### 1. 原生 App 级手机端体验
+
+51px 极简顶栏、悬浮毛玻璃灵动 Dock、折叠筛选解放首屏、单行横滑 7 部位槽位，以及原生 iOS 风格 Bottom Sheet 分步抠图抽屉：
+
+![Atelier 移动端三联真机展示](./docs/media/mobile-trio.png)
+
+### 2. 桌面端多视图展示（杂志奶油白 & 暗黑棚拍双主题）
+
+| 全衣物 8 大类衣橱 & 官方品牌筛选 | 暗黑棚拍 · 3D 旋转试衣台 & 7 部位盲盒 |
+| :---: | :---: |
+| ![桌面端衣橱总览](./docs/media/desktop-closet-light.png) | ![桌面端 3D 试衣台暗黑模式](./docs/media/desktop-studio-dark.png) |
+
+### 3. 全衣物资产管家 & 48 官方品牌 SVG 资产墙（支持一键删减/恢复）
+
+![衣物管家与官方品牌 SVG 图鉴墙](./docs/media/desktop-manager-brands.png)
+
+---
 
 ## 核心特性
 
 - **拍照 / 电商官方图一键抠图 + 批量导入**
-  - 支持手机拍照、相册选图、桌面端 `Ctrl+V` 直接粘贴官图、以及一次最多 20 张批量导入。
+  - 支持手机拍照、相册选图、桌面端 `Ctrl+V` 直接粘贴官图、以及一次最多 20 张批量极速导入。
   - 内置毫秒级离线边缘去底 + 魔棒点除 + 擦除/恢复画笔 + 浏览器端离线 AI 深度抠图（`@imgly/background-removal`）。
-  - 自动裁透明白边、提取衣物主色，并压缩为轻量透明 WebP（~60–150 KB/件）。
+  - 自动裁透明白边、提取衣物主色，并压缩为轻量透明 WebP（~60–150 KB/件，1 GB 免费 KV 可存 6,500+ 件）。
 - **8 大类全衣物 + 正反面双面档案**
   - 覆盖：外套大衣、上装内搭、下装裤裙、袜子、鞋履、围巾帽饰、包袋配饰、内衣家居。
   - 正面必填、背面选填；支持四季、适温区间、厚薄、材质、尺码、单价、数量与收纳位置；内置私密衣物保护开关（默认隐藏且不参与日常穿搭推荐）。
@@ -40,7 +90,7 @@ npm install
 npm run dev
 ```
 
-打开浏览器访问控制台输出的本地地址，点击「暂不登录，先用本机模式体验」即可直接使用全部抠图、3D 试衣与衣物管理功能。
+打开浏览器访问控制台输出的本地地址，点击「仅在本设备本地使用」即可直接体验全部抠图、3D 试衣与衣物管理功能（支持一键载入 7 件内置双面样衣）。
 
 ### 2. 三步免费部署到 Cloudflare Workers + KV（无需信用卡）
 
