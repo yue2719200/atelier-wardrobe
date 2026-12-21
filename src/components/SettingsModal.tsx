@@ -21,6 +21,7 @@ import {
   importFullBackup,
   saveAiSettings,
 } from '../lib/storage';
+import { MotionModal } from './MotionPrimitives';
 
 interface SettingsModalProps {
   mode: StorageMode;
@@ -122,8 +123,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-sheet modal-sheet-md" onClick={(e) => e.stopPropagation()}>
+    <MotionModal size="md" onClose={onClose}>
         <div className="modal-header">
           <div>
             <h2>衣橱设置与存储空间</h2>
@@ -363,7 +363,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </MotionModal>
   );
 };

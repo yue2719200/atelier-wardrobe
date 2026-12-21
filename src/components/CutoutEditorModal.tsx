@@ -52,6 +52,7 @@ import {
 import { blobToDataUrl, fetchImageAsBlob, uploadGarmentImage } from '../lib/storage';
 import { aiAutoTagGarmentImage } from '../lib/recommender';
 import { BrandPicker } from './BrandPicker';
+import { MotionModal } from './MotionPrimitives';
 
 type SideKey = 'front' | 'back';
 type ToolMode = 'wand' | 'erase' | 'restore';
@@ -116,6 +117,7 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
   }));
 
   const [tool, setTool] = useState<ToolMode>('wand');
+  const [mobileStep, setMobileStep] = useState<'photo' | 'info'>('photo');
   const [brushSize, setBrushSize] = useState(26);
   const [aiStatus, setAiStatus] = useState<string | null>(null);
   const [aiPct, setAiPct] = useState(0);
@@ -574,21 +576,41 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
   const mergedLocations = Array.from(new Set([...knownLocations, ...STORAGE_LOCATIONS]));
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-sheet modal-sheet-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h2>{existingItem ? '编辑衣物与管理信息' : '新衣物入库 · 正反面抠图与归档'}</h2>
-            <p className="muted-sm">
-              支持外套/上装/下装/袜子/鞋履/围巾帽饰/包袋/内衣全品类；电脑可 Ctrl+V 直接粘贴官图
-            </p>
-          </div>
-          <button className="icon-btn" onClick={onClose} aria-label="关闭">
-            <X size={20} />
-          </button>
+    <MotionModal size="xl" onClose={onClose} className="editor-sheet">
+      <div className="modal-header">
+        <div>
+          <h2>{existingItem ? '编辑衣物与管理信息' : '新衣物入库 · 正反面抠图与归档'}</h2>
+          <p className="muted-sm hide-xs">
+            支持外套/上装/下装/袜子/鞋履/围巾帽饰/包袋/内衣全品类；电脑可 Ctrl+V 直接粘贴官图
+          </p>
         </div>
+        <button className="icon-btn" onClick={onClose} aria-label="关闭">
+          <X size={20} />
+        </button>
+      </div>
 
-        <div className="editor-grid">
+      {/* 手机端分步切换条：避免画布手势与长表单滚动打架 */}
+      <div className="editor-mobile-tabs mobile-only-grid">
+        <button
+          type="button"
+          className={`editor-mob-tab ${mobileStep === 'photo' ? 'active' : ''}`}
+          onClick={() => setMobileStep('photo')}
+        >
+          <span>1. 拍照与抠图</span>
+          <em className={`dot-pill ${sides.front.workCanvas ? 'ok' : ''}`}>
+            {sides.front.workCanvas ? '已就绪' : '待传图'}
+          </em>
+        </button>
+        <button
+          type="button"
+          className={`editor-mob-tab ${mobileStep === 'info' ? 'active' : ''}`}
+          onClick={() => setMobileStep('info')}
+        >
+          <span>2. 分类 · 品牌 · 收纳</span>
+        </button>
+      </div>
+
+      <div className={`editor-grid mobile-step-${mobileStep}`}>
           {/* 左栏：正反面切换 + 抠图画布 */}
           <div className="editor-left">
             <div className="side-switcher">
@@ -1140,12 +1162,32 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
         </div>
 
         <div className="modal-footer">
-          <button type="button" className="btn" onClick={onClose} disabled={saving}>
+          {mobileStep === 'photo' && (
+            <button
+              type="button"
+              className="btn btn-accent mobile-only-flex"
+              style={{ marginRight: 'auto' }}
+              onClick={() => setMobileStep('info')}
+            >
+              下一步：填分类品牌 →
+            </button>
+          )}
+          {mobileStep === 'info' && (
+            <button
+              type="button"
+              className="btn mobile-only-flex"
+              style={{ marginRight: 'auto' }}
+              onClick={() => setMobileStep('photo')}
+            >
+              ← 返回调抠图
+            </button>
+          )}
+          <button type="button" className="btn hide-xs" onClick={onClose} disabled={saving}>
             取消
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-shimmer"
             onClick={handleSubmit}
             disabled={saving || Boolean(aiStatus)}
           >
@@ -1153,7 +1195,6 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
             {saving ? '正在压缩并保存…' : existingItem ? '保存修改' : '收入衣橱'}
           </button>
         </div>
-      </div>
-    </div>
+    </MotionModal>
   );
 };

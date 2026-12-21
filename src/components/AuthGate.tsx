@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
 import { Cloud, HardDrive, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
 import { loginPasscode, setupPasscode } from '../lib/storage';
+import { EASE_EDITORIAL, SpotlightCard } from './MotionPrimitives';
 
 interface AuthGateProps {
   cloudAvailable: boolean;
@@ -49,7 +51,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
   return (
     <div className="auth-screen">
-      <div className="auth-card">
+      <motion.div
+        initial={{ opacity: 0, y: 20, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.42, ease: EASE_EDITORIAL }}
+        style={{ width: '100%', maxWidth: 440 }}
+      >
+      <SpotlightCard className="auth-card">
         <div className="auth-brand">
           <img src="/icon.svg" alt="Atelier" className="auth-logo" />
           <div>
@@ -107,10 +115,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
             {error && <div className="alert-error">{error}</div>}
 
-            <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
+            <motion.button
+              type="submit"
+              whileTap={{ scale: 0.97 }}
+              className="btn btn-primary btn-block btn-shimmer"
+              disabled={loading}
+            >
               {loading && <Loader2 size={16} className="spin" />}
               {initialized ? '解锁进入衣橱' : '初始化口令并进入衣橱'}
-            </button>
+            </motion.button>
           </form>
         ) : (
           <div className="auth-form">
@@ -128,7 +141,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         <button type="button" className="btn btn-block" onClick={onUseLocalMode}>
           <HardDrive size={16} /> 仅在本设备本地使用（不上云，数据存浏览器 IndexedDB）
         </button>
-      </div>
+      </SpotlightCard>
+      </motion.div>
     </div>
   );
 };

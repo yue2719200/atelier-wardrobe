@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Box,
   CheckCircle2,
@@ -28,6 +29,7 @@ import { ThreeMannequinStage } from './ThreeMannequinStage';
 import { CanvasCollageStage } from './CanvasCollageStage';
 import { GarmentImage } from './GarmentImage';
 import { BrandLogo } from './BrandLogo';
+import { MotionModal, SPRING_SNAPPY } from './MotionPrimitives';
 
 interface StylingStudioProps {
   mode: StorageMode;
@@ -230,34 +232,56 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
               className={`seg-btn ${stageMode === '3d' ? 'active' : ''}`}
               onClick={() => setStageMode('3d')}
             >
-              <Box size={15} /> 3D 旋转试衣台
+              {stageMode === '3d' && (
+                <motion.span
+                  layoutId="studioStageModePill"
+                  className="seg-active-pill"
+                  transition={SPRING_SNAPPY}
+                />
+              )}
+              <span className="seg-btn-label">
+                <Box size={15} /> <span>3D 试衣台</span>
+              </span>
             </button>
             <button
               type="button"
               className={`seg-btn ${stageMode === '2d' ? 'active' : ''}`}
               onClick={() => setStageMode('2d')}
             >
-              <Layers size={15} /> 2D 自由拼贴画布
+              {stageMode === '2d' && (
+                <motion.span
+                  layoutId="studioStageModePill"
+                  className="seg-active-pill"
+                  transition={SPRING_SNAPPY}
+                />
+              )}
+              <span className="seg-btn-label">
+                <Layers size={15} /> <span>2D 拼贴</span>
+              </span>
             </button>
           </div>
 
           <div className="studio-top-actions">
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.95 }}
               className="btn btn-sm"
               disabled={selectedIds.length === 0}
               onClick={() => onMarkWornToday(selectedIds, slots)}
             >
-              <CheckCircle2 size={14} /> 记今日穿着
-            </button>
-            <button
+              <CheckCircle2 size={14} /> <span className="hide-xs">记今日穿着</span>
+              <span className="mobile-only-inline">记穿着</span>
+            </motion.button>
+            <motion.button
               type="button"
-              className="btn btn-sm btn-primary"
+              whileTap={{ scale: 0.95 }}
+              className="btn btn-sm btn-primary btn-shimmer"
               disabled={selectedIds.length === 0}
               onClick={() => setShowSaveDialog(true)}
             >
-              <Save size={14} /> 保存穿搭
-            </button>
+              <Save size={14} /> <span className="hide-xs">保存穿搭</span>
+              <span className="mobile-only-inline">保存</span>
+            </motion.button>
           </div>
         </div>
 
@@ -291,15 +315,16 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
               <h3>随意穿搭 · 7 部位盲盒</h3>
               <p className="muted-xs">融入袜子、围巾帽饰与包袋；点锁固定单品后摇奖换搭</p>
             </div>
-            <button
+            <motion.button
               type="button"
-              className={`btn btn-accent ${shuffling ? 'is-shuffling-btn' : ''}`}
+              whileTap={{ scale: 0.94 }}
+              className={`btn btn-accent btn-shimmer ${shuffling ? 'is-shuffling-btn' : ''}`}
               onClick={handleRandomShuffle}
               disabled={readyItems.length === 0 || shuffling}
             >
               <Dices size={16} className={shuffling ? 'spin' : ''} />{' '}
               {shuffling ? '抽搭中…' : '随便搭一套'}
-            </button>
+            </motion.button>
           </div>
 
           <div className="shuffle-filters">
@@ -437,63 +462,63 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
         </div>
       </div>
 
+      <AnimatePresence>
       {showSaveDialog && (
-        <div className="modal-backdrop" onClick={() => setShowSaveDialog(false)}>
-          <div className="modal-sheet modal-sheet-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>保存此套穿搭方案</h3>
-              <button className="icon-btn" onClick={() => setShowSaveDialog(false)}>
-                <X size={18} />
-              </button>
+        <MotionModal size="sm" onClose={() => setShowSaveDialog(false)}>
+          <div className="modal-header">
+            <h3>保存此套穿搭方案</h3>
+            <button className="icon-btn" onClick={() => setShowSaveDialog(false)}>
+              <X size={18} />
+            </button>
+          </div>
+          <div className="modal-body">
+            <div className="form-section">
+              <label className="field-label">方案名称</label>
+              <input
+                type="text"
+                className="input-field"
+                placeholder="如：冬季通勤羽绒+羊绒围巾"
+                value={lookName}
+                onChange={(e) => setLookName(e.target.value)}
+              />
             </div>
-            <div className="modal-body">
-              <div className="form-section">
-                <label className="field-label">方案名称</label>
-                <input
-                  type="text"
-                  className="input-field"
-                  placeholder="如：冬季通勤羽绒+羊绒围巾"
-                  value={lookName}
-                  onChange={(e) => setLookName(e.target.value)}
-                />
-              </div>
-              <div className="form-section">
-                <label className="field-label">适用场合</label>
-                <div className="tag-wrap">
-                  {OCCASION_OPTIONS.map((occ) => (
-                    <button
-                      key={occ}
-                      type="button"
-                      className={`mini-pill ${lookOccasion === occ ? 'active' : ''}`}
-                      onClick={() => setLookOccasion(occ)}
-                    >
-                      {occ}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="form-section">
-                <label className="field-label">备注（选填）</label>
-                <input
-                  type="text"
-                  className="input-field"
-                  placeholder="如：配白色中筒袜更显比例"
-                  value={lookNote}
-                  onChange={(e) => setLookNote(e.target.value)}
-                />
+            <div className="form-section">
+              <label className="field-label">适用场合</label>
+              <div className="tag-wrap">
+                {OCCASION_OPTIONS.map((occ) => (
+                  <button
+                    key={occ}
+                    type="button"
+                    className={`mini-pill ${lookOccasion === occ ? 'active' : ''}`}
+                    onClick={() => setLookOccasion(occ)}
+                  >
+                    {occ}
+                  </button>
+                ))}
               </div>
             </div>
-            <div className="modal-footer">
-              <button className="btn" onClick={() => setShowSaveDialog(false)}>
-                取消
-              </button>
-              <button className="btn btn-primary" disabled={saving} onClick={handleSaveSubmit}>
-                <Save size={15} /> {saving ? '保存中…' : '保存至穿搭集'}
-              </button>
+            <div className="form-section">
+              <label className="field-label">备注（选填）</label>
+              <input
+                type="text"
+                className="input-field"
+                placeholder="如：配白色中筒袜更显比例"
+                value={lookNote}
+                onChange={(e) => setLookNote(e.target.value)}
+              />
             </div>
           </div>
-        </div>
+          <div className="modal-footer">
+            <button className="btn" onClick={() => setShowSaveDialog(false)}>
+              取消
+            </button>
+            <button className="btn btn-primary" disabled={saving} onClick={handleSaveSubmit}>
+              <Save size={15} /> {saving ? '保存中…' : '保存至穿搭集'}
+            </button>
+          </div>
+        </MotionModal>
       )}
+      </AnimatePresence>
     </div>
   );
 };

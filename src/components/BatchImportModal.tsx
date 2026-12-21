@@ -24,6 +24,7 @@ import {
 import { uploadGarmentImage } from '../lib/storage';
 import { BRAND_CATALOG } from '../data/brands';
 import { BrandLogo } from './BrandLogo';
+import { MotionModal } from './MotionPrimitives';
 
 interface BatchQueueItem {
   localId: string;
@@ -255,12 +256,11 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
   const mergedLocations = Array.from(new Set([...knownLocations, ...STORAGE_LOCATIONS]));
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-sheet modal-sheet-xl" onClick={(e) => e.stopPropagation()}>
+    <MotionModal size="xl" onClose={onClose}>
         <div className="modal-header">
           <div>
-            <h2>批量极速导入（一次最多 20 张官图 / 平铺照）</h2>
-            <p className="muted-sm">
+            <h2>批量极速导入（最多 20 张）</h2>
+            <p className="muted-sm hide-xs">
               全自动并发去背景、裁白边、识别主色，支持一键统一填充品牌/季节/收纳位置
             </p>
           </div>
@@ -474,7 +474,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-shimmer"
             disabled={saving || processing || queue.length === 0}
             onClick={handleSaveAll}
           >
@@ -482,7 +482,6 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
             {saving ? '批量入库中…' : `全部收入衣橱 (${queue.length})`}
           </button>
         </div>
-      </div>
-    </div>
+    </MotionModal>
   );
 };

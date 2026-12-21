@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import * as THREE from 'three';
 import {
   Camera,
@@ -16,6 +17,7 @@ import {
 import type { BodyShapeKey, GarmentItem, OutfitSlots, StorageMode, WeatherInfo } from '../types';
 import { resolveImageUrl } from '../lib/storage';
 import { exportLookbookPoster } from '../lib/posterExport';
+import { SPRING_SNAPPY } from './MotionPrimitives';
 
 interface ThreeMannequinStageProps {
   mode: StorageMode;
@@ -359,7 +361,7 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
   const targetRotYRef = useRef(0);
   const rotXRef = useRef(0.04);
   const targetRotXRef = useRef(0.04);
-  const camDistRef = useRef(3.75);
+  const camDistRef = useRef(3.98);
   const autoSpinRef = useRef(autoSpin);
   autoSpinRef.current = autoSpin;
 
@@ -673,7 +675,7 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
       }
 
       camera.position.z += (camDistRef.current - camera.position.z) * 0.12;
-      camera.lookAt(0, -0.04, 0);
+      camera.lookAt(0, -0.08, 0);
       renderer.render(scene, camera);
 
       if (now - lastHudUpdate > 90) {
@@ -914,9 +916,10 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
     <div className="stage-3d-shell">
       <div className="stage-hud-top">
         <span className="hud-pill">
-          <RotateCw size={13} /> {viewLabel} · {angleDeg}°
+          <RotateCw size={12} /> <span className="hide-xs">{viewLabel} · </span>
+          <span className="tabular-num">{angleDeg}°</span>
         </span>
-        <div className="hud-btn-group">
+        <div className="hud-btn-group hud-scroll-group">
           <button
             type="button"
             className={`hud-btn ${!isBackView && (angleDeg < 30 || angleDeg > 330) ? 'active' : ''}`}
@@ -925,14 +928,14 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
             正面
           </button>
           <button type="button" className="hud-btn" onClick={() => jumpToAngle(38)}>
-            45°侧
+            45°
           </button>
           <button
             type="button"
             className={`hud-btn ${isBackView ? 'active' : ''}`}
             onClick={() => jumpToAngle(180)}
           >
-            <FlipHorizontal2 size={13} /> 背面
+            <FlipHorizontal2 size={12} /> 背面
           </button>
           <button
             type="button"
@@ -940,7 +943,7 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
             onClick={() => setAutoSpin((s) => !s)}
             title="自动缓慢旋转"
           >
-            {autoSpin ? <Pause size={13} /> : <Play size={13} />}
+            {autoSpin ? <Pause size={12} /> : <Play size={12} />}
           </button>
           {activeItems.length > 0 && (
             <button
@@ -949,7 +952,7 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
               onClick={handleExportPoster}
               title="导出杂志风高清穿搭海报 PNG"
             >
-              <Camera size={13} /> 海报
+              <Camera size={12} /> 海报
             </button>
           )}
         </div>
@@ -965,8 +968,15 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
       )}
 
       {/* 悬浮 3D 版型微调抽屉 */}
+      <AnimatePresence>
       {fitPanelOpen && activeItems.length > 0 && (
-        <div className="fit-drawer">
+        <motion.div
+          className="fit-drawer"
+          initial={{ opacity: 0, y: 14, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 10, scale: 0.96 }}
+          transition={SPRING_SNAPPY}
+        >
           <div className="fit-drawer-head">
             <select
               className="select-xs"
@@ -1043,11 +1053,12 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
               <Check size={13} /> {savingFit ? '正在保存微调…' : '永久记住此件上身位置'}
             </button>
           )}
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       <div className="stage-hud-bottom">
-        <div className="hud-btn-group">
+        <div className="hud-btn-group hud-scroll-group">
           <button
             type="button"
             className="hud-btn"

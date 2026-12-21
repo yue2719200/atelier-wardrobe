@@ -27,7 +27,8 @@
 
 ## 技术栈
 
-- **前端**：React 19 + TypeScript + Vite 6 + Three.js + `@imgly/background-removal` + Lucide Icons
+- **前端**：React 19 + TypeScript + Vite 6 + Motion + Three.js + `@imgly/background-removal` + Lucide Icons
+- **动效与移动端体验**：内置 `Motion` 物理弹簧导航滑块（`layoutId`）、卡片流式重排、滚动数字计数、桌面指针光斑与原生级移动端体验（紧凑顶栏、悬浮毛玻璃底部 Dock、单行横滑筛选与 7 部位槽位、iOS 风格 Bottom Sheet 抽屉与分步抠图，全面尊重 `prefers-reduced-motion`）
 - **后端与托管**：Cloudflare Workers + Workers Static Assets + Cloudflare Workers KV
 
 ## 快速开始

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   Archive,
   BarChart3,
@@ -35,6 +36,7 @@ import {
 import { GarmentImage } from './GarmentImage';
 import { BrandLogo } from './BrandLogo';
 import { BRAND_CATALOG, BRAND_TIERS } from '../data/brands';
+import { AnimatedNumber, SpotlightCard, SPRING_SNAPPY } from './MotionPrimitives';
 
 interface ManagerViewProps {
   mode: StorageMode;
@@ -321,64 +323,66 @@ export const ManagerView: React.FC<ManagerViewProps> = ({
   return (
     <div className="manager-page">
       <div className="metrics-strip">
-        <div className="metric-box">
+        <SpotlightCard className="metric-box">
           <strong>
-            {summary.totalQty} <small className="metric-sub">件/双 ({items.length}款)</small>
+            <AnimatedNumber value={summary.totalQty} />{' '}
+            <small className="metric-sub">件/双 ({items.length}款)</small>
           </strong>
           <span>全衣物收纳资产</span>
-        </div>
-        <div className="metric-box">
-          <strong>¥{summary.totalValue.toLocaleString('zh-CN')}</strong>
+        </SpotlightCard>
+        <SpotlightCard className="metric-box">
+          <strong>
+            <AnimatedNumber value={summary.totalValue} prefix="¥" formatLocale />
+          </strong>
           <span>
             已登记总价值{summary.avgCpw > 0 ? ` · 均次 ¥${summary.avgCpw}` : ''}
           </span>
-        </div>
-        <div className="metric-box">
-          <strong>{summary.laundryItems}</strong>
+        </SpotlightCard>
+        <SpotlightCard className="metric-box">
+          <strong>
+            <AnimatedNumber value={summary.laundryItems} />
+          </strong>
           <span>待洗 / 干洗护理中</span>
-        </div>
-        <div className="metric-box">
-          <strong>{summary.storedItems}</strong>
+        </SpotlightCard>
+        <SpotlightCard className="metric-box">
+          <strong>
+            <AnimatedNumber value={summary.storedItems} />
+          </strong>
           <span>换季封存中</span>
-        </div>
+        </SpotlightCard>
       </div>
 
       <div className="manager-subnav">
-        <button
-          type="button"
-          className={`filter-pill ${subTab === 'locations' ? 'active' : ''}`}
-          onClick={() => setSubTab('locations')}
-        >
-          <FolderOpen size={13} /> 收纳位置盘点 ({locationGroups.length})
-        </button>
-        <button
-          type="button"
-          className={`filter-pill ${subTab === 'laundry' ? 'active' : ''}`}
-          onClick={() => setSubTab('laundry')}
-        >
-          <WashingMachine size={13} /> 洗衣篮 ({laundryList.length})
-        </button>
-        <button
-          type="button"
-          className={`filter-pill ${subTab === 'packing' ? 'active' : ''}`}
-          onClick={() => setSubTab('packing')}
-        >
-          <Briefcase size={13} /> 出差打包清单 ({packingLists.length})
-        </button>
-        <button
-          type="button"
-          className={`filter-pill ${subTab === 'seasonal' ? 'active' : ''}`}
-          onClick={() => setSubTab('seasonal')}
-        >
-          <Archive size={13} /> 一键换季 & 吃灰
-        </button>
-        <button
-          type="button"
-          className={`filter-pill ${subTab === 'analytics' ? 'active' : ''}`}
-          onClick={() => setSubTab('analytics')}
-        >
-          <BarChart3 size={13} /> 品类 / 品牌 / CPW
-        </button>
+        {(
+          [
+            { key: 'locations', icon: <FolderOpen size={13} />, label: `收纳位置 (${locationGroups.length})` },
+            { key: 'laundry', icon: <WashingMachine size={13} />, label: `洗衣篮 (${laundryList.length})` },
+            { key: 'packing', icon: <Briefcase size={13} />, label: `出差打包 (${packingLists.length})` },
+            { key: 'seasonal', icon: <Archive size={13} />, label: '换季 & 吃灰' },
+            { key: 'analytics', icon: <BarChart3 size={13} />, label: '品牌 / CPW' },
+          ] as { key: ManagerSubTab; icon: React.ReactNode; label: string }[]
+        ).map((tab) => {
+          const active = subTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              className={`filter-pill motion-pill ${active ? 'active' : ''}`}
+              onClick={() => setSubTab(tab.key)}
+            >
+              {active && (
+                <motion.span
+                  layoutId="managerSubTabPill"
+                  className="motion-pill-bg"
+                  transition={SPRING_SNAPPY}
+                />
+              )}
+              <span className="motion-pill-label">
+                {tab.icon} {tab.label}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* 1. 收纳位置盘点 */}

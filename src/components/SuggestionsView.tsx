@@ -23,6 +23,7 @@ import type {
 import { OCCASION_OPTIONS } from '../data/taxonomy';
 import { generateAiStylistSuggestions, generateSmartSuggestions } from '../lib/recommender';
 import { GarmentImage } from './GarmentImage';
+import { AnimatedNumber, SpotlightCard } from './MotionPrimitives';
 
 interface SuggestionsViewProps {
   mode: StorageMode;
@@ -87,7 +88,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   return (
     <div className="suggestions-page">
       {/* 实时气象与推荐控制台 */}
-      <div className="weather-hero-card">
+      <SpotlightCard className="weather-hero-card">
         <div className="weather-left">
           <div className="weather-city">
             <MapPin size={15} />
@@ -103,7 +104,9 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
           </div>
           {weather ? (
             <div className="weather-main-row">
-              <span className="weather-temp">{weather.temp}°</span>
+              <span className="weather-temp">
+                <AnimatedNumber value={weather.temp} suffix="°" />
+              </span>
               <div>
                 <div className="weather-desc">
                   <CloudSun size={15} /> {weather.weatherLabel} · 体感 {weather.apparentTemp}°C
@@ -121,7 +124,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
 
         <div className="weather-right">
           <label className="field-label">今日场合</label>
-          <div className="tag-wrap">
+          <div className="tag-wrap mobile-scroll-row">
             {OCCASION_OPTIONS.map((occ) => (
               <button
                 key={occ}
@@ -137,7 +140,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
             ))}
           </div>
         </div>
-      </div>
+      </SpotlightCard>
 
       {/* 可选 AI 造型师对话条 */}
       <div className="ai-bar-card">

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import {
   Box,
   ClipboardList,
@@ -48,6 +49,7 @@ import { ManagerView } from './components/ManagerView';
 import { CutoutEditorModal } from './components/CutoutEditorModal';
 import { BatchImportModal } from './components/BatchImportModal';
 import { SettingsModal } from './components/SettingsModal';
+import { EASE_EDITORIAL, SPRING_SNAPPY } from './components/MotionPrimitives';
 
 type TabKey = 'closet' | 'studio' | 'suggest' | 'manager';
 
@@ -485,7 +487,21 @@ export const App: React.FC = () => {
 
   const isDark = catalog.preferences.theme === 'dark';
 
+  const navItems: { key: TabKey; label: string; mobileLabel: string; icon: React.ReactNode; badge?: number }[] = [
+    { key: 'closet', label: '衣橱', mobileLabel: '衣橱', icon: <Shirt size={16} /> },
+    { key: 'studio', label: '3D 试衣与穿搭', mobileLabel: '3D穿搭', icon: <Box size={16} /> },
+    { key: 'suggest', label: '穿搭建议', mobileLabel: '推荐', icon: <Sparkles size={16} /> },
+    {
+      key: 'manager',
+      label: '衣物管家',
+      mobileLabel: '管家',
+      icon: <ClipboardList size={16} />,
+      badge: laundryBadge > 0 ? laundryBadge : undefined,
+    },
+  ];
+
   return (
+    <MotionConfig reducedMotion="user">
     <div className="app-shell">
       <header className="top-bar">
         <div className="top-bar-inner">
@@ -493,40 +509,35 @@ export const App: React.FC = () => {
             <img src="/icon.svg" alt="Atelier" className="brand-icon" />
             <div>
               <div className="brand-name">ATELIER</div>
-              <div className="brand-sub">全衣物管家 · 3D 穿搭助手</div>
+              <div className="brand-sub hide-xs">全衣物管家 · 3D 穿搭助手</div>
             </div>
           </div>
 
-          <nav className="desktop-nav">
-            <button
-              type="button"
-              className={`nav-link ${activeTab === 'closet' ? 'active' : ''}`}
-              onClick={() => setActiveTab('closet')}
-            >
-              <Shirt size={15} /> 衣橱
-            </button>
-            <button
-              type="button"
-              className={`nav-link ${activeTab === 'studio' ? 'active' : ''}`}
-              onClick={() => setActiveTab('studio')}
-            >
-              <Box size={15} /> 3D 试衣与穿搭
-            </button>
-            <button
-              type="button"
-              className={`nav-link ${activeTab === 'suggest' ? 'active' : ''}`}
-              onClick={() => setActiveTab('suggest')}
-            >
-              <Sparkles size={15} /> 穿搭建议
-            </button>
-            <button
-              type="button"
-              className={`nav-link ${activeTab === 'manager' ? 'active' : ''}`}
-              onClick={() => setActiveTab('manager')}
-            >
-              <ClipboardList size={15} /> 衣物管家
-              {laundryBadge > 0 && <span className="nav-dot-badge">{laundryBadge}</span>}
-            </button>
+          <nav className="desktop-nav" aria-label="主导航">
+            {navItems.map((nav) => {
+              const active = activeTab === nav.key;
+              return (
+                <button
+                  key={nav.key}
+                  type="button"
+                  className={`nav-link ${active ? 'active' : ''}`}
+                  onClick={() => setActiveTab(nav.key)}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="desktopNavPill"
+                      className="nav-active-pill"
+                      transition={SPRING_SNAPPY}
+                    />
+                  )}
+                  <span className="nav-link-content">
+                    {nav.icon}
+                    <span>{nav.label}</span>
+                    {nav.badge && <span className="nav-dot-badge">{nav.badge}</span>}
+                  </span>
+                </button>
+              );
+            })}
           </nav>
 
           <div className="top-actions">
@@ -550,37 +561,49 @@ export const App: React.FC = () => {
               <Images size={14} /> 批量导入
             </button>
 
-            <button
+            <motion.button
               type="button"
-              className="btn btn-primary btn-sm"
+              whileTap={{ scale: 0.96 }}
+              className="btn btn-primary btn-sm btn-shimmer hide-xs"
               onClick={() => setEditorState({ open: true, item: null, initialSide: 'front' })}
             >
               <Plus size={15} /> 录入衣物
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.92 }}
               className="icon-btn"
               onClick={() => handleUpdatePreferences({ theme: isDark ? 'light' : 'dark' })}
               title={isDark ? '切换杂志奶油白' : '切换暗黑棚拍'}
+              aria-label="切换明暗主题"
             >
               {isDark ? <Sun size={17} /> : <Moon size={17} />}
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.92 }}
               className="icon-btn"
               onClick={() => setSettingsOpen(true)}
               title="设置与 KV 空间"
+              aria-label="衣橱设置"
             >
               <Settings size={17} />
-            </button>
+            </motion.button>
           </div>
         </div>
       </header>
 
       <main className="main-container">
-        <div key={activeTab} className="tab-stage-enter">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+          >
           {activeTab === 'closet' && (
             <ClosetView
               mode={mode}
@@ -658,108 +681,154 @@ export const App: React.FC = () => {
               onDeleteCustomBrand={handleDeleteCustomBrand}
             />
           )}
-        </div>
+          </motion.div>
+        </AnimatePresence>
       </main>
 
-      {/* 手机端底部毛玻璃导航栏 */}
-      <nav className="mobile-bottom-nav">
-        <button
-          type="button"
-          className={`mob-tab ${activeTab === 'closet' ? 'active' : ''}`}
-          onClick={() => setActiveTab('closet')}
-        >
-          <Shirt size={19} />
-          <span>衣橱</span>
-        </button>
-        <button
-          type="button"
-          className={`mob-tab ${activeTab === 'studio' ? 'active' : ''}`}
-          onClick={() => setActiveTab('studio')}
-        >
-          <Box size={19} />
-          <span>3D穿搭</span>
-        </button>
-        <button
-          type="button"
-          className="mob-tab mob-fab"
-          onClick={() => setEditorState({ open: true, item: null, initialSide: 'front' })}
-          aria-label="录入衣物"
-        >
-          <Plus size={22} />
-        </button>
-        <button
-          type="button"
-          className={`mob-tab ${activeTab === 'suggest' ? 'active' : ''}`}
-          onClick={() => setActiveTab('suggest')}
-        >
-          <Sparkles size={19} />
-          <span>推荐</span>
-        </button>
-        <button
-          type="button"
-          className={`mob-tab ${activeTab === 'manager' ? 'active' : ''}`}
-          onClick={() => setActiveTab('manager')}
-        >
-          <ClipboardList size={19} />
-          <span>管家{laundryBadge > 0 ? `(${laundryBadge})` : ''}</span>
-        </button>
+      {/* 手机端悬浮毛玻璃灵动岛 Dock 导航栏 */}
+      <nav className="mobile-bottom-nav" aria-label="移动端主导航">
+        <div className="mobile-dock-inner">
+          {navItems.slice(0, 2).map((nav) => {
+            const active = activeTab === nav.key;
+            return (
+              <button
+                key={nav.key}
+                type="button"
+                className={`mob-tab ${active ? 'active' : ''}`}
+                onClick={() => setActiveTab(nav.key)}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="mobileDockPill"
+                    className="mob-active-bg"
+                    transition={SPRING_SNAPPY}
+                  />
+                )}
+                <span className="mob-tab-inner">
+                  {nav.icon}
+                  <span>{nav.mobileLabel}</span>
+                </span>
+              </button>
+            );
+          })}
+
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.9 }}
+            className="mob-tab mob-fab btn-shimmer"
+            onClick={() => setEditorState({ open: true, item: null, initialSide: 'front' })}
+            aria-label="录入衣物"
+          >
+            <Plus size={22} strokeWidth={2.4} />
+          </motion.button>
+
+          {navItems.slice(2).map((nav) => {
+            const active = activeTab === nav.key;
+            return (
+              <button
+                key={nav.key}
+                type="button"
+                className={`mob-tab ${active ? 'active' : ''}`}
+                onClick={() => setActiveTab(nav.key)}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="mobileDockPill"
+                    className="mob-active-bg"
+                    transition={SPRING_SNAPPY}
+                  />
+                )}
+                <span className="mob-tab-inner">
+                  <span className="mob-icon-wrap">
+                    {nav.icon}
+                    {nav.badge && <i className="mob-dot-badge">{nav.badge}</i>}
+                  </span>
+                  <span>{nav.mobileLabel}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
-      {editorState.open && (
-        <CutoutEditorModal
-          mode={mode}
-          aiSettings={aiSettings}
-          existingItem={editorState.item}
-          customBrands={customBrands}
-          hiddenBrandIds={hiddenBrandIds}
-          knownLocations={knownLocations}
-          initialSide={editorState.initialSide}
-          onClose={() => setEditorState({ open: false, item: null, initialSide: 'front' })}
-          onSave={handleSaveGarment}
-          onHidePresetBrand={handleHidePresetBrand}
-          onRestorePresetBrand={handleRestorePresetBrand}
-          onRestoreAllBrands={handleRestoreAllBrands}
-          onDeleteCustomBrand={handleDeleteCustomBrand}
-        />
-      )}
+      <AnimatePresence>
+        {editorState.open && (
+          <CutoutEditorModal
+            key="cutout-editor"
+            mode={mode}
+            aiSettings={aiSettings}
+            existingItem={editorState.item}
+            customBrands={customBrands}
+            hiddenBrandIds={hiddenBrandIds}
+            knownLocations={knownLocations}
+            initialSide={editorState.initialSide}
+            onClose={() => setEditorState({ open: false, item: null, initialSide: 'front' })}
+            onSave={handleSaveGarment}
+            onHidePresetBrand={handleHidePresetBrand}
+            onRestorePresetBrand={handleRestorePresetBrand}
+            onRestoreAllBrands={handleRestoreAllBrands}
+            onDeleteCustomBrand={handleDeleteCustomBrand}
+          />
+        )}
+      </AnimatePresence>
 
-      {batchOpen && (
-        <BatchImportModal
-          mode={mode}
-          customBrands={customBrands}
-          hiddenBrandIds={hiddenBrandIds}
-          knownLocations={knownLocations}
-          onClose={() => setBatchOpen(false)}
-          onSaveBatch={handleSaveBatch}
-        />
-      )}
+      <AnimatePresence>
+        {batchOpen && (
+          <BatchImportModal
+            key="batch-import"
+            mode={mode}
+            customBrands={customBrands}
+            hiddenBrandIds={hiddenBrandIds}
+            knownLocations={knownLocations}
+            onClose={() => setBatchOpen(false)}
+            onSaveBatch={handleSaveBatch}
+          />
+        )}
+      </AnimatePresence>
 
-      {settingsOpen && (
-        <SettingsModal
-          mode={mode}
-          catalog={catalog}
-          aiSettings={aiSettings}
-          onClose={() => setSettingsOpen(false)}
-          onUpdatePreferences={handleUpdatePreferences}
-          onUpdateAiSettings={setAiSettings}
-          onImportedCatalog={(next) => {
-            setCatalog(next);
-            showToast('备份已成功导入');
-          }}
-          onSwitchMode={(nextMode) => {
-            setSettingsOpen(false);
-            if (nextMode === 'cloud' && !cloudAuthenticated) {
-              setMode(null);
-            } else {
-              setMode(nextMode);
-            }
-          }}
-          onLogout={handleLogout}
-        />
-      )}
+      <AnimatePresence>
+        {settingsOpen && (
+          <SettingsModal
+            key="settings-modal"
+            mode={mode}
+            catalog={catalog}
+            aiSettings={aiSettings}
+            onClose={() => setSettingsOpen(false)}
+            onUpdatePreferences={handleUpdatePreferences}
+            onUpdateAiSettings={setAiSettings}
+            onImportedCatalog={(next) => {
+              setCatalog(next);
+              showToast('备份已成功导入');
+            }}
+            onSwitchMode={(nextMode) => {
+              setSettingsOpen(false);
+              if (nextMode === 'cloud' && !cloudAuthenticated) {
+                setMode(null);
+              } else {
+                setMode(nextMode);
+              }
+            }}
+            onLogout={handleLogout}
+          />
+        )}
+      </AnimatePresence>
 
-      {toast && <div className="toast-pill">{toast}</div>}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            key={toast}
+            className="toast-pill"
+            initial={{ opacity: 0, y: 20, x: '-50%', scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, x: '-50%', scale: 1 }}
+            exit={{ opacity: 0, y: 12, x: '-50%', scale: 0.94 }}
+            transition={SPRING_SNAPPY}
+          >
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 };
 

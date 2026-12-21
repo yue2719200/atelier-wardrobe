@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
   Box,
@@ -12,9 +13,10 @@ import {
   Lock,
   MapPin,
   Plus,
+  RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
-  Tag,
   Trash2,
   WashingMachine,
 } from 'lucide-react';
@@ -28,6 +30,7 @@ import type {
 import { CATEGORIES, CATEGORY_MAP, GARMENT_STATUSES, SEASONS, STATUS_MAP } from '../data/taxonomy';
 import { GarmentImage } from './GarmentImage';
 import { BrandLogo } from './BrandLogo';
+import { AnimatedNumber, EASE_EDITORIAL, SpotlightCard } from './MotionPrimitives';
 
 interface ClosetViewProps {
   mode: StorageMode;
@@ -59,8 +62,32 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<GarmentStatus | 'all'>('all');
   const [locationFilter, setLocationFilter] = useState<string>('all');
   const [showPrivate, setShowPrivate] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
   const [seeding, setSeeding] = useState(false);
+
+  const activeAdvancedFilterCount =
+    (brandFilter !== 'all' ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0) +
+    (locationFilter !== 'all' ? 1 : 0) +
+    (showPrivate ? 1 : 0);
+
+  const hasAnyFilter =
+    Boolean(search.trim()) ||
+    catFilter !== 'all' ||
+    seasonFilter !== 'all' ||
+    brandFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    locationFilter !== 'all';
+
+  const resetAllFilters = () => {
+    setSearch('');
+    setCatFilter('all');
+    setSeasonFilter('all');
+    setBrandFilter('all');
+    setStatusFilter('all');
+    setLocationFilter('all');
+  };
 
   const privateCount = useMemo(() => items.filter((i) => i.isPrivate).length, [items]);
   const totalPieces = useMemo(
@@ -130,24 +157,33 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   return (
     <div className="closet-page">
       <div className="metrics-strip">
-        <div className="metric-box">
+        <SpotlightCard className="metric-box">
           <strong>
-            {items.length} <small className="metric-sub">({totalPieces}件/双)</small>
+            <AnimatedNumber value={items.length} />{' '}
+            <small className="metric-sub">
+              (<AnimatedNumber value={totalPieces} />件/双)
+            </small>
           </strong>
           <span>全衣物收纳总数</span>
-        </div>
-        <div className="metric-box">
-          <strong>{laundryCount}</strong>
+        </SpotlightCard>
+        <SpotlightCard className="metric-box">
+          <strong>
+            <AnimatedNumber value={laundryCount} />
+          </strong>
           <span>待洗 / 干洗中</span>
-        </div>
-        <div className="metric-box">
-          <strong>{dualSideCount}</strong>
+        </SpotlightCard>
+        <SpotlightCard className="metric-box">
+          <strong>
+            <AnimatedNumber value={dualSideCount} />
+          </strong>
           <span>双面 3D 可翻看</span>
-        </div>
-        <div className="metric-box">
-          <strong>{brandsWithCount.length}</strong>
+        </SpotlightCard>
+        <SpotlightCard className="metric-box">
+          <strong>
+            <AnimatedNumber value={brandsWithCount.length} />
+          </strong>
           <span>收纳品牌数</span>
-        </div>
+        </SpotlightCard>
       </div>
 
       <div className="filter-panel">
@@ -156,66 +192,99 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
             <Search size={15} />
             <input
               type="search"
-              placeholder="搜羽绒服、中筒袜、围巾、品牌、收纳位置、材质…"
+              placeholder="搜衣服、品牌、位置…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
 
-          <select
-            className="select-sm"
-            value={brandFilter}
-            onChange={(e) => setBrandFilter(e.target.value)}
-            aria-label="按品牌筛选"
+          {/* 移动端精致筛选折叠开关，解放首屏空间 */}
+          <button
+            type="button"
+            className={`btn btn-sm mobile-only-flex ${
+              showMobileFilters || activeAdvancedFilterCount > 0 ? 'btn-accent' : ''
+            }`}
+            onClick={() => setShowMobileFilters((v) => !v)}
           >
-            <option value="all">全部品牌 ({brandsWithCount.length})</option>
-            {brandsWithCount.map(([b, cnt]) => (
-              <option key={b} value={b}>
-                {b} ({cnt})
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="select-sm"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as GarmentStatus | 'all')}
-            aria-label="按状态筛选"
-          >
-            <option value="all">全部状态</option>
-            {GARMENT_STATUSES.map((st) => (
-              <option key={st.key} value={st.key}>
-                {st.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="select-sm"
-            value={locationFilter}
-            onChange={(e) => setLocationFilter(e.target.value)}
-            aria-label="按收纳位置筛选"
-          >
-            <option value="all">全部收纳位置</option>
-            {locationsWithCount.map(([loc, cnt]) => (
-              <option key={loc} value={loc}>
-                {loc} ({cnt})
-              </option>
-            ))}
-          </select>
+            <SlidersHorizontal size={13} />
+            <span>筛选</span>
+            {activeAdvancedFilterCount > 0 && (
+              <span className="pill-dot-num">{activeAdvancedFilterCount}</span>
+            )}
+          </button>
 
           <button
             type="button"
-            className={`btn btn-sm ${showPrivate ? 'btn-accent' : ''}`}
-            onClick={() => setShowPrivate((v) => !v)}
+            className="btn btn-sm btn-accent mobile-only-flex"
+            onClick={onBatchImport}
+            title="批量多图导入"
           >
-            {showPrivate ? <Eye size={14} /> : <EyeOff size={14} />}
-            <span>{showPrivate ? '已显私密' : `隐藏私密(${privateCount})`}</span>
+            <Images size={13} />
+            <span>批量</span>
           </button>
 
-          <button type="button" className="btn btn-sm btn-accent" onClick={onBatchImport}>
-            <Images size={14} /> 批量导入
-          </button>
+          <div className={`filter-advanced-group ${showMobileFilters ? 'open' : ''}`}>
+            <select
+              className="select-sm"
+              value={brandFilter}
+              onChange={(e) => setBrandFilter(e.target.value)}
+              aria-label="按品牌筛选"
+            >
+              <option value="all">全部品牌 ({brandsWithCount.length})</option>
+              {brandsWithCount.map(([b, cnt]) => (
+                <option key={b} value={b}>
+                  {b} ({cnt})
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="select-sm"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as GarmentStatus | 'all')}
+              aria-label="按状态筛选"
+            >
+              <option value="all">全部状态</option>
+              {GARMENT_STATUSES.map((st) => (
+                <option key={st.key} value={st.key}>
+                  {st.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="select-sm"
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              aria-label="按收纳位置筛选"
+            >
+              <option value="all">全部位置</option>
+              {locationsWithCount.map(([loc, cnt]) => (
+                <option key={loc} value={loc}>
+                  {loc} ({cnt})
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${showPrivate ? 'btn-accent' : ''}`}
+              onClick={() => setShowPrivate((v) => !v)}
+            >
+              {showPrivate ? <Eye size={14} /> : <EyeOff size={14} />}
+              <span>{showPrivate ? '已显私密' : `隐藏私密(${privateCount})`}</span>
+            </button>
+
+            <button type="button" className="btn btn-sm btn-accent hide-xs" onClick={onBatchImport}>
+              <Images size={14} /> 批量导入
+            </button>
+
+            {hasAnyFilter && (
+              <button type="button" className="btn btn-sm" onClick={resetAllFilters}>
+                <RotateCcw size={13} /> 重置
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="filter-chips-row">
@@ -293,31 +362,53 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
       </div>
 
       {items.length === 0 ? (
-        <div className="hero-empty-state">
+        <SpotlightCard className="hero-empty-state">
           <div className="hero-empty-badge">ATELIER WARDROBE & INVENTORY</div>
-          <h2>全衣物管理 + 3D 立体穿搭助手</h2>
+          <h2 className="editorial-heading">全衣物管理 + 3D 立体穿搭助手</h2>
           <p>
             把外套、短袖、裤装、袜子、围巾、帽子、鞋包乃至内衣统统收纳进云端衣橱。记录每件衣物的存放位置、待洗/换季状态和穿次，并在 3D 旋转台自由叠穿。
           </p>
           <div className="hero-empty-actions">
-            <button type="button" className="btn btn-primary btn-lg" onClick={onAddNew}>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              className="btn btn-primary btn-lg btn-shimmer"
+              onClick={onAddNew}
+            >
               <Plus size={18} /> 单件拍照 / 精修入库
-            </button>
-            <button type="button" className="btn btn-accent btn-lg" onClick={onBatchImport}>
+            </motion.button>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              className="btn btn-accent btn-lg"
+              onClick={onBatchImport}
+            >
               <Images size={17} /> 批量极速导入多张官图
-            </button>
-            <button type="button" className="btn btn-lg" disabled={seeding} onClick={handleSeed}>
+            </motion.button>
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              className="btn btn-lg"
+              disabled={seeding}
+              onClick={handleSeed}
+            >
               {seeding ? <Loader2 size={17} className="spin" /> : <Sparkles size={17} />}
               {seeding ? '正在生成 7 件双面样衣…' : '一键载入 7 件双面样衣体验'}
-            </button>
+            </motion.button>
           </div>
-        </div>
+        </SpotlightCard>
       ) : filteredItems.length === 0 ? (
         <div className="empty-card">
           <p>当前筛选条件下没有找到匹配的衣物，试试重置筛选或录入新单品。</p>
+          {hasAnyFilter && (
+            <button type="button" className="btn btn-sm mt-6" onClick={resetAllFilters}>
+              <RotateCcw size={13} /> 重置全部筛选
+            </button>
+          )}
         </div>
       ) : (
-        <div className="closet-grid">
+        <motion.div layout className="closet-grid">
+          <AnimatePresence mode="popLayout">
           {filteredItems.map((item, idx) => {
             const isFlipped = Boolean(flippedIds[item.id]) && Boolean(item.backImageId);
             const unit = CATEGORY_MAP[item.category].unitLabel;
@@ -325,10 +416,18 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
             const isInCloset = item.status === 'in_closet';
 
             return (
-              <article
+              <motion.article
                 key={item.id}
-                className={`garment-card card-reveal ${!isInCloset ? 'card-not-ready' : ''}`}
-                style={{ '--card-delay': `${Math.min(idx, 12) * 32}ms` } as React.CSSProperties}
+                layout="position"
+                initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.92 }}
+                transition={{
+                  duration: 0.28,
+                  delay: Math.min(idx, 10) * 0.025,
+                  ease: EASE_EDITORIAL,
+                }}
+                className={`garment-card ${!isInCloset ? 'card-not-ready' : ''}`}
               >
                 <div className="garment-card-visual">
                   {/* 3D 实体双面翻转容器 */}
@@ -467,17 +566,19 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    className="card-act-btn danger"
+                    className="card-act-btn card-act-icon danger"
                     onClick={() => onDelete(item)}
                     title="删除此件"
+                    aria-label="删除此件"
                   >
                     <Trash2 size={13} />
                   </button>
                 </div>
-              </article>
+              </motion.article>
             );
           })}
-        </div>
+          </AnimatePresence>
+        </motion.div>
       )}
     </div>
   );
