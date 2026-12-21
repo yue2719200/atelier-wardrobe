@@ -4,6 +4,7 @@ import {
   Check,
   Eraser,
   FlipHorizontal2,
+  Laptop,
   Loader2,
   Lock,
   MapPin,
@@ -21,7 +22,6 @@ import type {
   CategoryKey,
   GarmentItem,
   GarmentStatus,
-  GeminiSettings,
   SeasonKey,
   StorageMode,
   StyleKey,
@@ -52,7 +52,6 @@ import {
 } from '../lib/cutout';
 import { blobToDataUrl, fetchImageAsBlob, uploadGarmentImage } from '../lib/storage';
 import { aiAutoTagGarmentImage } from '../lib/recommender';
-import { geminiAutoTagGarment, generateGeminiStudioCutout } from '../lib/gemini';
 import { BrandPicker } from './BrandPicker';
 import { MotionModal } from './MotionPrimitives';
 
@@ -72,7 +71,6 @@ interface SideWorkspace {
 interface CutoutEditorModalProps {
   mode: StorageMode;
   aiSettings: AiSettings;
-  geminiSettings: GeminiSettings;
   existingItem?: GarmentItem | null;
   customBrands: string[];
   hiddenBrandIds: string[];
@@ -80,6 +78,7 @@ interface CutoutEditorModalProps {
   initialSide?: SideKey;
   onClose: () => void;
   onSave: (item: GarmentItem, removedImageIds: string[]) => Promise<void>;
+  onDispatchGarmentWash: (item: GarmentItem, side: 'front' | 'back') => Promise<void>;
   onHidePresetBrand: (brandId: string, brandName: string) => void;
   onRestorePresetBrand: (brandId: string) => void;
   onRestoreAllBrands: () => void;
@@ -101,7 +100,6 @@ function emptySide(existingImageId?: string, existingSize?: number): SideWorkspa
 export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
   mode,
   aiSettings,
-  geminiSettings,
   existingItem,
   customBrands,
   hiddenBrandIds,
@@ -109,6 +107,7 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
   initialSide = 'front',
   onClose,
   onSave,
+  onDispatchGarmentWash,
   onHidePresetBrand,
   onRestorePresetBrand,
   onRestoreAllBrands,
@@ -387,53 +386,18 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
     }
   };
 
-  const hasGemini = Boolean(geminiSettings.enabled && geminiSettings.apiKey.trim());
-  const hasVisionAi = hasGemini || Boolean(aiSettings.enabled && aiSettings.apiKey.trim());
+  const hasVisionAi = Boolean(aiSettings.enabled && aiSettings.apiKey.trim());
 
-  const handleGeminiStudioWash = async () => {
-    if (!curSide.originalCanvas) return;
-    if (!hasGemini) {
-      setErrorMsg('请先在顶部「设置 → Google Gemini API」开启并填入你的 Gemini API Key，即可一键将杂乱实拍洗成高定白底官图。');
+  const handleDispatchCloudStudioWash = async () => {
+    if (mode !== 'cloud') {
+      setErrorMsg('当前为本机离线模式，请先切换为 Cloudflare 云同步模式后再派单给电脑 Antigravity 洗棚拍图。');
       return;
     }
-    setErrorMsg(null);
-    setAiStatus('Gemini 正在将实拍图重绘为纯白底棚拍官图…');
-    setAiPct(48);
-    try {
-      pushHistory(activeSide);
-      const studioImg = await generateGeminiStudioCutout({
-        mode,
-        settings: geminiSettings,
-        sourceCanvas: curSide.originalCanvas,
-        side: activeSide,
-        categoryHint: `${catMeta.label} ${subCategory}`,
-      });
-      const c = document.createElement('canvas');
-      c.width = studioImg.naturalWidth || 768;
-      c.height = studioImg.naturalHeight || 1024;
-      c.getContext('2d')!.drawImage(studioImg, 0, 0, c.width, c.height);
-      const cutCanvas = smartAutoCutout(c, 26, 1.4);
-      if (activeSide === 'front') {
-        const preview = await finalizeGarmentCanvas(cutCanvas, 400);
-        URL.revokeObjectURL(preview.previewUrl);
-        setColorName(preview.dominantColorName);
-        setColorHex(preview.dominantColorHex);
-      }
-      setSides((prev) => ({
-        ...prev,
-        [activeSide]: {
-          ...prev[activeSide],
-          originalCanvas: c,
-          workCanvas: cutCanvas,
-          dirty: true,
-        },
-      }));
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : 'Gemini 棚拍洗图失败');
-    } finally {
-      setAiStatus(null);
-      setAiPct(0);
+    if (!curSide.workCanvas && !curSide.existingImageId) {
+      setErrorMsg(`请先上传衣物${activeSide === 'back' ? '背面' : '正面'}图片`);
+      return;
     }
+    await handleSubmit(activeSide);
   };
 
   const handleAiAutoTag = async () => {
@@ -442,15 +406,13 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
       return;
     }
     setErrorMsg(null);
-    setAiStatus(hasGemini ? 'Gemini 正在识别品类、品牌与季节…' : 'AI 正在识别品类、品牌与季节…');
+    setAiStatus('AI 正在识别品类、品牌与季节…');
     setAiPct(55);
     try {
       const preview = await finalizeGarmentCanvas(sides.front.workCanvas, 512);
       URL.revokeObjectURL(preview.previewUrl);
       const dataUrl = await blobToDataUrl(preview.blob);
-      const res = hasGemini
-        ? await geminiAutoTagGarment(mode, geminiSettings, dataUrl)
-        : await aiAutoTagGarmentImage(aiSettings, dataUrl);
+      const res = await aiAutoTagGarmentImage(aiSettings, dataUrl);
       if (res.category && CATEGORY_MAP[res.category]) {
         setCategory(res.category);
         if (!locationTouched) setStorageLocation(CATEGORY_MAP[res.category].defaultLocation);
@@ -553,7 +515,7 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
     }
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (dispatchWashSide?: SideKey) => {
     if (!sides.front.workCanvas && !sides.front.existingImageId) {
       setErrorMsg('请先上传或拍摄衣物「正面」图片');
       setActiveSide('front');
@@ -621,6 +583,9 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
       };
 
       await onSave(item, removedImagesRef.current);
+      if (dispatchWashSide && mode === 'cloud') {
+        await onDispatchGarmentWash(item, dispatchWashSide);
+      }
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : '保存衣物失败');
     } finally {
@@ -795,12 +760,12 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    className={`btn btn-sm ${hasGemini ? 'btn-accent' : ''}`}
-                    disabled={Boolean(aiStatus)}
-                    onClick={handleGeminiStudioWash}
-                    title="调用 Google Gemini 把杂乱实拍重绘为高定纯白底棚拍图并自动抠图"
+                    className={`btn btn-sm ${mode === 'cloud' ? 'btn-accent' : ''}`}
+                    disabled={Boolean(aiStatus) || saving}
+                    onClick={handleDispatchCloudStudioWash}
+                    title="保存并派单给电脑 Antigravity，自动把实拍重绘为高定纯白底棚拍透明图并回传云端"
                   >
-                    <Sparkles size={14} /> Gemini 棚拍洗图
+                    <Laptop size={14} /> 派电脑洗棚拍图
                   </button>
                   <button
                     type="button"
@@ -909,10 +874,7 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
                 disabled={Boolean(aiStatus)}
                 onClick={handleAiAutoTag}
               >
-                <Sparkles size={15} />{' '}
-                {hasGemini
-                  ? '调用 Google Gemini 自动识别分类、品牌与季节'
-                  : '调用已配置视觉大模型自动识别分类与品牌'}
+                <Sparkles size={15} /> 调用已配置视觉大模型自动识别分类与品牌
               </button>
             )}
 
@@ -1255,7 +1217,7 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
           <button
             type="button"
             className="btn btn-primary btn-shimmer"
-            onClick={handleSubmit}
+            onClick={() => handleSubmit()}
             disabled={saving || Boolean(aiStatus)}
           >
             {saving ? <Loader2 size={16} className="spin" /> : <Check size={16} />}

@@ -3973,7 +3973,7 @@ html[data-theme='dark'] .hero-empty-state {
   }
 }
 
-/* ==================== V1.6 Google Gemini AI 真实试穿舞台与配置卡片样式 ==================== */
+/* ==================== V1.6 / V1.7 AI 真实试穿舞台与配置卡片样式 ==================== */
 .settings-card-featured {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border)) !important;
   background: linear-gradient(
@@ -4306,4 +4306,128 @@ html[data-theme='dark'] .hero-empty-state {
   right: 8px;
   display: flex;
   gap: 5px;
+}
+
+/* ==================== V1.7 电脑 Antigravity 自动画图桥接与派单队列样式 ==================== */
+.sync-chip-busy {
+  background: var(--accent-soft) !important;
+  color: var(--accent-deep) !important;
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent) !important;
+  cursor: pointer;
+  animation: bridgePulse 1.8s ease-in-out infinite;
+}
+
+@keyframes bridgePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
+.bridge-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.bridge-status-pill.online {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.bridge-job-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bridge-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.bridge-avatar-thumb {
+  width: 54px;
+  height: 66px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bridge-avatar-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bridge-token-box {
+  padding: 10px;
+  border-radius: 11px;
+  background: var(--surface-alt);
+  border: 1px dashed var(--accent);
+}
+
+.bridge-token-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bridge-token-row code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.lookbook-action-row {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 7px;
+}
+
+.lookbook-action-row > .btn:only-child {
+  grid-column: 1 / -1;
+}
+
+.badge-job-active {
+  background: var(--accent-soft) !important;
+  color: var(--accent-deep) !important;
+}
+
+.status-corner-badge.st-washing {
+  background: var(--accent);
+  color: #fff;
 }

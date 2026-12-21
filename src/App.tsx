@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import {
   Box,
@@ -6,6 +6,7 @@ import {
   Cloud,
   HardDrive,
   Images,
+  Laptop,
   Loader2,
   Moon,
   Plus,
@@ -18,13 +19,16 @@ import type {
   AiSettings,
   BodyShapeKey,
   CanvasPlacement,
+  CloudRenderJob,
   GarmentItem,
   GarmentStatus,
-  GeminiSettings,
   OutfitRecord,
   OutfitSlots,
   PackingList,
+  RenderJobStatus,
   StorageMode,
+  TryOnSceneMode,
+  TryOnViewMode,
   WardrobeCatalog,
   WearLogEntry,
   WeatherInfo,
@@ -32,13 +36,15 @@ import type {
 import { STATUS_MAP } from './data/taxonomy';
 import { BRAND_BY_ID, BRAND_CATALOG } from './data/brands';
 import {
+  cancelRenderJob,
   checkAuthStatus,
   createEmptyCatalog,
   deleteGarmentImage,
+  enqueueRenderJob,
+  fetchRenderJobs,
   fetchWeather,
   loadAiSettings,
   loadCatalog,
-  loadGeminiSettings,
   logoutCloud,
   saveCatalog,
   uploadGarmentImage,
@@ -69,7 +75,11 @@ export const App: React.FC = () => {
   const [placements, setPlacements] = useState<CanvasPlacement[]>([]);
   const [weather, setWeather] = useState<WeatherInfo | null>(null);
   const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadAiSettings());
-  const [geminiSettings, setGeminiSettings] = useState<GeminiSettings>(() => loadGeminiSettings());
+  const [renderJobs, setRenderJobs] = useState<CloudRenderJob[]>([]);
+  const [bridgeConfigured, setBridgeConfigured] = useState(false);
+  const [bridgeOnline, setBridgeOnline] = useState(false);
+  const [bridgeLastSeenAt, setBridgeLastSeenAt] = useState<string | null>(null);
+  const prevJobStatusRef = useRef<Map<string, RenderJobStatus>>(new Map());
 
   const [editorState, setEditorState] = useState<{
     open: boolean;
@@ -160,6 +170,70 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (mode) refreshWeather();
   }, [mode, refreshWeather]);
+
+  const refreshRenderJobs = useCallback(async () => {
+    if (mode !== 'cloud') return;
+    try {
+      const res = await fetchRenderJobs();
+      const prevMap = prevJobStatusRef.current;
+      let anyJustDone = false;
+      let doneLabel = '';
+      let failedMsg = '';
+      for (const job of res.jobs) {
+        const prev = prevMap.get(job.id);
+        if ((prev === 'pending' || prev === 'running') && job.status === 'done') {
+          anyJustDone = true;
+          doneLabel = job.outfitName || job.garmentName || '画图任务';
+        } else if ((prev === 'pending' || prev === 'running') && job.status === 'failed') {
+          failedMsg = job.error || '电脑端执行失败';
+        }
+      }
+      const nextMap = new Map<string, RenderJobStatus>();
+      for (const j of res.jobs) nextMap.set(j.id, j.status);
+      prevJobStatusRef.current = nextMap;
+
+      setRenderJobs(res.jobs);
+      setBridgeConfigured(res.bridgeConfigured);
+      setBridgeOnline(res.bridgeOnline);
+      setBridgeLastSeenAt(res.lastSeenAt);
+
+      if (anyJustDone) {
+        const fresh = await loadCatalog('cloud');
+        setCatalog(fresh);
+        showToast(`电脑 Antigravity 已完成「${doneLabel}」并自动传回云端！`);
+      } else if (failedMsg) {
+        showToast(`电脑画图未完成：${failedMsg}`);
+      }
+    } catch {
+      // 忽略网络瞬时抖动
+    }
+  }, [mode, showToast]);
+
+  useEffect(() => {
+    if (mode === 'cloud') {
+      refreshRenderJobs();
+    } else {
+      setRenderJobs([]);
+      setBridgeConfigured(false);
+      setBridgeOnline(false);
+      setBridgeLastSeenAt(null);
+      prevJobStatusRef.current = new Map();
+    }
+  }, [mode, refreshRenderJobs]);
+
+  const activeRenderJobCount = useMemo(
+    () => renderJobs.filter((j) => j.status === 'pending' || j.status === 'running').length,
+    [renderJobs]
+  );
+
+  // 仅当存在进行中画图任务时每 4 秒低频轮询；完成后立即停表，0 额外消耗
+  useEffect(() => {
+    if (mode !== 'cloud' || activeRenderJobCount === 0) return;
+    const tid = window.setInterval(() => {
+      refreshRenderJobs();
+    }, 4000);
+    return () => window.clearInterval(tid);
+  }, [mode, activeRenderJobCount, refreshRenderJobs]);
 
   const persistCatalog = useCallback(
     async (next: WardrobeCatalog, successMsg?: string) => {
@@ -522,6 +596,144 @@ export const App: React.FC = () => {
     });
   };
 
+  /** 上传或替换云端本人全身参考照（存入私人 KV 供电脑 Antigravity 画试穿时拉取） */
+  const handleUploadCloudAvatar = async (blob: Blob) => {
+    if (!mode) return;
+    const oldId = catalog.preferences.avatarImageId;
+    const up = await uploadGarmentImage(mode, blob);
+    await persistCatalog(
+      {
+        ...catalog,
+        preferences: {
+          ...catalog.preferences,
+          avatarImageId: up.id,
+          avatarSize: up.size,
+        },
+      },
+      '本人全身参考照已存入私人云端，电脑画试穿时自动参考'
+    );
+    if (oldId && oldId !== up.id) {
+      deleteGarmentImage(mode, oldId);
+    }
+  };
+
+  const handleClearCloudAvatar = async () => {
+    if (!mode) return;
+    const oldId = catalog.preferences.avatarImageId;
+    await persistCatalog(
+      {
+        ...catalog,
+        preferences: {
+          ...catalog.preferences,
+          avatarImageId: undefined,
+          avatarSize: undefined,
+        },
+      },
+      '已清除云端本人参考照'
+    );
+    if (oldId) deleteGarmentImage(mode, oldId);
+  };
+
+  /** 一键派单给电脑 Antigravity 画整套真实试穿大片（自动确保穿搭已入库） */
+  const handleDispatchOutfitTryOn = async (opts: {
+    slots: OutfitSlots;
+    outfit?: OutfitRecord;
+    viewMode?: TryOnViewMode;
+    scene?: TryOnSceneMode;
+    customNote?: string;
+  }) => {
+    if (mode !== 'cloud') {
+      showToast('请先切换到 Cloudflare 云同步模式再派单给电脑');
+      return;
+    }
+    const sigOf = (s: OutfitSlots) =>
+      (['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
+        .map((k) => `${k}:${s[k] || ''}`)
+        .join('|');
+    const targetSig = sigOf(opts.slots);
+    let targetOutfit =
+      opts.outfit || catalog.outfits.find((o) => sigOf(o.slots) === targetSig) || null;
+
+    if (!targetOutfit) {
+      const slotItems = Object.values(opts.slots)
+        .map((id) => catalog.items.find((i) => i.id === id))
+        .filter((x): x is GarmentItem => Boolean(x));
+      if (slotItems.length === 0) {
+        showToast('请先至少选 1 件单品');
+        return;
+      }
+      const seasonSet = new Set(slotItems.flatMap((i) => i.seasons));
+      const autoName =
+        slotItems
+          .slice(0, 2)
+          .map((i) => i.subCategory)
+          .join(' + ') || `AI 试穿穿搭 ${new Date().toLocaleDateString('zh-CN')}`;
+      targetOutfit = {
+        id: `look_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`,
+        name: autoName,
+        occasion: '日常通勤',
+        seasons: seasonSet.size ? Array.from(seasonSet) : ['spring', 'autumn'],
+        slots: { ...opts.slots },
+        placements: buildDefaultPlacements(opts.slots),
+        note: opts.customNote,
+        createdAt: new Date().toISOString(),
+      };
+      await persistCatalog({
+        ...catalog,
+        outfits: [targetOutfit, ...catalog.outfits],
+      });
+    }
+
+    const res = await enqueueRenderJob({
+      kind: 'outfit_tryon',
+      outfitId: targetOutfit.id,
+      outfitName: targetOutfit.name,
+      slots: targetOutfit.slots,
+      viewMode: opts.viewMode || 'front',
+      scene: opts.scene || 'editorial_warm',
+      customNote: opts.customNote,
+    });
+    prevJobStatusRef.current.set(res.job.id, res.job.status);
+    await refreshRenderJobs();
+    showToast(
+      res.deduplicated
+        ? `「${targetOutfit.name}」已在绘制队列中，请稍候…`
+        : bridgeOnline
+          ? `已派单给电脑 Antigravity 绘制「${targetOutfit.name}」，完成后自动传回！`
+          : `已加入云端队列：待电脑启动 Antigravity 后自动画完「${targetOutfit.name}」并回传！`
+    );
+  };
+
+  /** 一键派单给电脑 Antigravity 将单件实拍洗成高定纯白棚拍透明 WebP */
+  const handleDispatchGarmentWash = async (item: GarmentItem, side: 'front' | 'back' = 'front') => {
+    if (mode !== 'cloud') {
+      showToast('请先切换到 Cloudflare 云同步模式再派单洗图');
+      return;
+    }
+    const res = await enqueueRenderJob({
+      kind: 'garment_wash',
+      garmentId: item.id,
+      garmentName: `${item.name}(${side === 'back' ? '背面' : '正面'})`,
+      garmentSide: side,
+    });
+    prevJobStatusRef.current.set(res.job.id, res.job.status);
+    await refreshRenderJobs();
+    showToast(
+      res.deduplicated
+        ? `「${item.name}」已在棚拍洗图队列中`
+        : bridgeOnline
+          ? `已派单给电脑 Antigravity 洗图「${item.name}」，洗完自动替换高清棚拍图！`
+          : `已加入云端洗图队列：电脑开机启动 Antigravity 后自动洗完回传！`
+    );
+  };
+
+  const handleCancelRenderJob = async (jobId: string) => {
+    await cancelRenderJob(jobId);
+    prevJobStatusRef.current.delete(jobId);
+    await refreshRenderJobs();
+    showToast('已取消该云端画图任务');
+  };
+
   const handleLogout = async () => {
     await logoutCloud();
     setCloudAuthenticated(false);
@@ -614,6 +826,18 @@ export const App: React.FC = () => {
           </nav>
 
           <div className="top-actions">
+            {activeRenderJobCount > 0 && (
+              <button
+                type="button"
+                className="sync-chip sync-chip-busy"
+                onClick={() => setActiveTab('studio')}
+                title="电脑 Antigravity 正在处理云端画图队列，点击查看"
+              >
+                <Laptop size={13} />
+                <span>绘图中 ({activeRenderJobCount})</span>
+              </button>
+            )}
+
             <span className="sync-chip" title={mode === 'cloud' ? 'Cloudflare KV 云同步' : '本机存储'}>
               {syncing ? (
                 <Loader2 size={13} className="spin" />
@@ -681,6 +905,7 @@ export const App: React.FC = () => {
             <ClosetView
               mode={mode}
               items={catalog.items}
+              renderJobs={renderJobs}
               onAddNew={() => setEditorState({ open: true, item: null, initialSide: 'front' })}
               onBatchImport={() => setBatchOpen(true)}
               onEdit={(item, initialSide = 'front') =>
@@ -689,6 +914,7 @@ export const App: React.FC = () => {
               onDelete={handleDeleteGarment}
               onTryOn3D={handleTryOn3D}
               onQuickStatusChange={handleQuickStatusChange}
+              onDispatchGarmentWash={handleDispatchGarmentWash}
               onSeedDemo={handleSeedDemo}
             />
           )}
@@ -698,19 +924,26 @@ export const App: React.FC = () => {
               mode={mode}
               theme={catalog.preferences.theme}
               bodyShape={catalog.preferences.bodyShape}
+              preferences={catalog.preferences}
               items={catalog.items}
               outfits={catalog.outfits}
               slots={slots}
               placements={placements}
               weather={weather}
-              geminiSettings={geminiSettings}
+              renderJobs={renderJobs}
+              bridgeConfigured={bridgeConfigured}
+              bridgeOnline={bridgeOnline}
               onChangeSlots={handleChangeSlots}
               onChangePlacements={setPlacements}
               onChangeBodyShape={(shape: BodyShapeKey) =>
                 handleUpdatePreferences({ bodyShape: shape })
               }
               onSaveOutfit={handleSaveOutfit}
+              onDispatchOutfitTryOn={handleDispatchOutfitTryOn}
+              onCancelRenderJob={handleCancelRenderJob}
               onSaveTryOnToCloud={handleSaveTryOnToCloud}
+              onUploadCloudAvatar={handleUploadCloudAvatar}
+              onClearCloudAvatar={handleClearCloudAvatar}
               onMarkWornToday={handleMarkWornToday}
               onEditItemBack={(item) =>
                 setEditorState({ open: true, item, initialSide: 'back' })
@@ -728,7 +961,7 @@ export const App: React.FC = () => {
               wearLogs={catalog.wearLogs}
               weather={weather}
               aiSettings={aiSettings}
-              geminiSettings={geminiSettings}
+              renderJobs={renderJobs}
               onRefreshWeather={refreshWeather}
               onApplySlotsToStudio={(nextSlots, outfit) => {
                 setSlots(nextSlots);
@@ -736,6 +969,7 @@ export const App: React.FC = () => {
                 setActiveTab('studio');
                 showToast('已载入至 3D 试衣台');
               }}
+              onDispatchOutfitTryOn={handleDispatchOutfitTryOn}
               onDeleteOutfit={handleDeleteOutfit}
               onDeleteWearLog={handleDeleteWearLog}
               onOpenSettings={() => setSettingsOpen(true)}
@@ -835,7 +1069,6 @@ export const App: React.FC = () => {
             key="cutout-editor"
             mode={mode}
             aiSettings={aiSettings}
-            geminiSettings={geminiSettings}
             existingItem={editorState.item}
             customBrands={customBrands}
             hiddenBrandIds={hiddenBrandIds}
@@ -843,6 +1076,7 @@ export const App: React.FC = () => {
             initialSide={editorState.initialSide}
             onClose={() => setEditorState({ open: false, item: null, initialSide: 'front' })}
             onSave={handleSaveGarment}
+            onDispatchGarmentWash={handleDispatchGarmentWash}
             onHidePresetBrand={handleHidePresetBrand}
             onRestorePresetBrand={handleRestorePresetBrand}
             onRestoreAllBrands={handleRestoreAllBrands}
@@ -872,11 +1106,16 @@ export const App: React.FC = () => {
             mode={mode}
             catalog={catalog}
             aiSettings={aiSettings}
-            geminiSettings={geminiSettings}
+            renderJobs={renderJobs}
+            bridgeConfigured={bridgeConfigured}
+            bridgeOnline={bridgeOnline}
+            bridgeLastSeenAt={bridgeLastSeenAt}
             onClose={() => setSettingsOpen(false)}
             onUpdatePreferences={handleUpdatePreferences}
             onUpdateAiSettings={setAiSettings}
-            onUpdateGeminiSettings={setGeminiSettings}
+            onUploadCloudAvatar={handleUploadCloudAvatar}
+            onClearCloudAvatar={handleClearCloudAvatar}
+            onRefreshBridgeStatus={refreshRenderJobs}
             onImportedCatalog={(next) => {
               setCatalog(next);
               showToast('备份已成功导入');

@@ -32,11 +32,57 @@ interface AuthRecord {
   updatedAt: string;
 }
 
+interface BridgeRecord {
+  tokenHashHex: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface BridgeSeenRecord {
+  lastSeenAt: string;
+  host?: string;
+}
+
+interface RenderJob {
+  id: string;
+  kind: 'outfit_tryon' | 'garment_wash';
+  status: 'pending' | 'running' | 'done' | 'failed';
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  completedAt?: string;
+  error?: string;
+  resultImageId?: string;
+  outfitId?: string;
+  outfitName?: string;
+  slots?: Record<string, string | undefined>;
+  viewMode?: 'front' | 'front_back' | 'three_view';
+  scene?: 'studio_white' | 'editorial_warm' | 'street_natural' | 'business_window';
+  customNote?: string;
+  garmentId?: string;
+  garmentName?: string;
+  garmentSide?: 'front' | 'back';
+}
+
+interface RenderQueueRecord {
+  jobs: RenderJob[];
+}
+
 const COOKIE_NAME = 'atelier_session';
 const AUTH_KEY = 'sys:auth';
+const BRIDGE_KEY = 'sys:bridge';
+const BRIDGE_SEEN_KEY = 'sys:bridge_seen';
+const QUEUE_KEY = 'sys:tryon_queue';
 const CATALOG_KEY = 'data:catalog';
 const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 天
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 单图上限 5 MB（前端实际压缩至 ~100 KB）
+const MAX_QUEUE_JOBS = 30;
+const RUNNING_STALE_MS = 12 * 60 * 1000; // 12 分钟未完成视为异常超时
+const BRIDGE_SEEN_WRITE_INTERVAL_MS = 15 * 60 * 1000; // 最多每 15 分钟写一次心跳，保护 KV 1000 写/天额度
+
+// 模块级内存心跳（热 Worker 实例精准秒判在线，0 KV 写入）
+let memBridgeLastSeenMs = 0;
+let memBridgeLastWrittenMs = 0;
 
 function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -177,6 +223,118 @@ function isAllowedPublicHttpsUrl(rawUrl: string): boolean {
   }
 }
 
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return toHex(new Uint8Array(digest));
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const cleaned = b64.includes(',') ? b64.slice(b64.indexOf(',') + 1) : b64;
+  const bin = atob(cleaned.trim());
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+function slotsSignature(slots?: Record<string, string | undefined>): string {
+  const s = slots || {};
+  return ['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc']
+    .map((k) => `${k}:${s[k] || ''}`)
+    .join('|');
+}
+
+async function getBridgeRecord(env: Env): Promise<BridgeRecord | null> {
+  const data = await env.WARDROBE_KV.get(BRIDGE_KEY, 'json');
+  return data ? (data as BridgeRecord) : null;
+}
+
+async function requireBridgeAuth(
+  req: Request,
+  env: Env
+): Promise<{ ok: true } | { ok: false; resp: Response }> {
+  const rawToken = String(req.headers.get('X-Bridge-Token') || '').trim();
+  if (!rawToken) {
+    return { ok: false, resp: json({ error: '缺少 X-Bridge-Token 桥接令牌' }, 401) };
+  }
+  const bridge = await getBridgeRecord(env);
+  if (!bridge?.tokenHashHex) {
+    return { ok: false, resp: json({ error: '尚未配置本机桥接令牌' }, 403) };
+  }
+  const candidateHash = await sha256Hex(rawToken);
+  if (!timingSafeEqualHex(candidateHash, bridge.tokenHashHex)) {
+    return { ok: false, resp: json({ error: '桥接令牌无效' }, 401) };
+  }
+  return { ok: true };
+}
+
+async function touchBridgeSeen(env: Env, host?: string | null): Promise<void> {
+  const now = Date.now();
+  memBridgeLastSeenMs = now;
+  if (now - memBridgeLastWrittenMs >= BRIDGE_SEEN_WRITE_INTERVAL_MS) {
+    memBridgeLastWrittenMs = now;
+    const rec: BridgeSeenRecord = {
+      lastSeenAt: new Date(now).toISOString(),
+      host: host ? String(host).slice(0, 64) : undefined,
+    };
+    await env.WARDROBE_KV.put(BRIDGE_SEEN_KEY, JSON.stringify(rec)).catch(() => {});
+  }
+}
+
+async function getBridgeStatus(
+  env: Env
+): Promise<{ bridgeConfigured: boolean; bridgeOnline: boolean; lastSeenAt: string | null }> {
+  const bridge = await getBridgeRecord(env);
+  const bridgeConfigured = Boolean(bridge?.tokenHashHex);
+  if (!bridgeConfigured) {
+    return { bridgeConfigured: false, bridgeOnline: false, lastSeenAt: null };
+  }
+  const now = Date.now();
+  if (memBridgeLastSeenMs > 0) {
+    return {
+      bridgeConfigured: true,
+      bridgeOnline: now - memBridgeLastSeenMs <= 60_000,
+      lastSeenAt: new Date(memBridgeLastSeenMs).toISOString(),
+    };
+  }
+  const seen = (await env.WARDROBE_KV.get(BRIDGE_SEEN_KEY, 'json')) as BridgeSeenRecord | null;
+  if (!seen?.lastSeenAt) {
+    return { bridgeConfigured: true, bridgeOnline: false, lastSeenAt: null };
+  }
+  const seenMs = Date.parse(seen.lastSeenAt);
+  const online = Number.isFinite(seenMs) && now - seenMs <= BRIDGE_SEEN_WRITE_INTERVAL_MS + 90_000;
+  return { bridgeConfigured: true, bridgeOnline: online, lastSeenAt: seen.lastSeenAt };
+}
+
+async function loadRenderQueue(env: Env): Promise<{ jobs: RenderJob[]; mutated: boolean }> {
+  const raw = (await env.WARDROBE_KV.get(QUEUE_KEY, 'json')) as RenderQueueRecord | null;
+  const list: RenderJob[] = Array.isArray(raw?.jobs) ? raw!.jobs : [];
+  const now = Date.now();
+  let mutated = false;
+  const jobs = list.map((job) => {
+    if (job.status === 'running') {
+      const refMs = Date.parse(job.startedAt || job.updatedAt || job.createdAt);
+      if (Number.isFinite(refMs) && now - refMs > RUNNING_STALE_MS) {
+        mutated = true;
+        return {
+          ...job,
+          status: 'failed' as const,
+          error: '电脑端绘图超时（超过 12 分钟未回传），可重新派单',
+          updatedAt: new Date(now).toISOString(),
+        };
+      }
+    }
+    return job;
+  });
+  return { jobs, mutated };
+}
+
+async function saveRenderQueue(env: Env, jobs: RenderJob[]): Promise<void> {
+  await env.WARDROBE_KV.put(QUEUE_KEY, JSON.stringify({ jobs: jobs.slice(0, MAX_QUEUE_JOBS) }));
+}
+
 async function getAuthRecord(env: Env): Promise<AuthRecord | null> {
   const data = await env.WARDROBE_KV.get(AUTH_KEY, 'json');
   return data ? (data as AuthRecord) : null;
@@ -302,6 +460,259 @@ export default {
         return json({ ok: true, weather }, 200, {
           'Cache-Control': 'public, max-age=600',
         });
+      }
+
+      // ===== 本机 Antigravity 桥接守护进程专用接口（X-Bridge-Token 校验，独立于浏览器 Cookie） =====
+      if (pathname.startsWith('/api/bridge/')) {
+        const bGuard = await requireBridgeAuth(request, env);
+        if (!bGuard.ok) return bGuard.resp;
+
+        // B1. 轻量轮询待画任务（空闲期 0 KV 写）
+        if (pathname === '/api/bridge/poll' && request.method === 'GET') {
+          await touchBridgeSeen(env, request.headers.get('X-Bridge-Host'));
+          const { jobs, mutated } = await loadRenderQueue(env);
+          if (mutated) {
+            await saveRenderQueue(env, jobs);
+          }
+          const pending = jobs.filter((j) => j.status === 'pending');
+          const running = jobs.filter((j) => j.status === 'running');
+          // 先进先出：优先最早提交的任务
+          const nextJob = pending.length > 0 ? pending[pending.length - 1] : null;
+          return json({
+            ok: true,
+            pendingCount: pending.length,
+            runningCount: running.length,
+            nextJob,
+          });
+        }
+
+        // B2. 读取私有图片（供本机 Antigravity 拉取衣服图与可选底照）
+        const bImgMatch = pathname.match(/^\/api\/bridge\/images\/([a-zA-Z0-9_-]{8,64})$/);
+        if (bImgMatch && request.method === 'GET') {
+          const id = bImgMatch[1];
+          const { value, metadata } = await env.WARDROBE_KV.getWithMetadata<{
+            contentType?: string;
+          }>(`img:${id}`, 'arrayBuffer');
+          if (!value) return new Response('Image Not Found', { status: 404 });
+          return new Response(value, {
+            status: 200,
+            headers: {
+              'Content-Type': metadata?.contentType || 'image/webp',
+              'Cache-Control': 'no-store',
+            },
+          });
+        }
+
+        // B3. 认领待画任务并返回完整衣物/穿搭/模特上下文
+        const claimMatch = pathname.match(/^\/api\/bridge\/jobs\/([a-zA-Z0-9_-]{6,64})\/claim$/);
+        if (claimMatch && request.method === 'POST') {
+          await touchBridgeSeen(env, request.headers.get('X-Bridge-Host'));
+          const jobId = claimMatch[1];
+          const { jobs } = await loadRenderQueue(env);
+          const idx = jobs.findIndex((j) => j.id === jobId);
+          if (idx === -1) return json({ error: '任务不存在' }, 404);
+          const target = jobs[idx];
+          if (target.status !== 'pending' && target.status !== 'running') {
+            return json({ error: `任务当前状态为 ${target.status}，无法认领` }, 409);
+          }
+          const nowIso = new Date().toISOString();
+          const claimed: RenderJob = {
+            ...target,
+            status: 'running',
+            startedAt: target.startedAt || nowIso,
+            updatedAt: nowIso,
+          };
+          jobs[idx] = claimed;
+          await saveRenderQueue(env, jobs);
+
+          const catalog = ((await env.WARDROBE_KV.get(CATALOG_KEY, 'json')) || defaultCatalog()) as any;
+          const allItems: any[] = Array.isArray(catalog.items) ? catalog.items : [];
+          const allOutfits: any[] = Array.isArray(catalog.outfits) ? catalog.outfits : [];
+          const prefs = catalog.preferences || {};
+
+          if (claimed.kind === 'outfit_tryon') {
+            const outfit =
+              allOutfits.find((o) => o.id === claimed.outfitId) ||
+              allOutfits.find((o) => slotsSignature(o.slots) === slotsSignature(claimed.slots)) ||
+              null;
+            const effectiveSlots = claimed.slots || outfit?.slots || {};
+            const order = ['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'];
+            const resolvedItems = order
+              .map((slot) => {
+                const gid = effectiveSlots[slot];
+                const found = gid ? allItems.find((it) => it.id === gid) : null;
+                return found ? { slot, item: found } : null;
+              })
+              .filter(Boolean);
+            return json({
+              ok: true,
+              job: claimed,
+              outfit,
+              items: resolvedItems,
+              preferences: {
+                bodyShape: prefs.bodyShape || 'standard',
+                modelGender: prefs.modelGender || 'male',
+                modelHeightCm: prefs.modelHeightCm || 175,
+                modelWeightKg: prefs.modelWeightKg || 68,
+                avatarImageId: prefs.avatarImageId || null,
+              },
+            });
+          } else {
+            const garment = allItems.find((it) => it.id === claimed.garmentId) || null;
+            return json({
+              ok: true,
+              job: claimed,
+              garment,
+              preferences: {
+                bodyShape: prefs.bodyShape || 'standard',
+              },
+            });
+          }
+        }
+
+        // B4. 完成任务：写入高清 WebP 到 KV 并自动绑定到衣橱目录
+        const doneMatch = pathname.match(/^\/api\/bridge\/jobs\/([a-zA-Z0-9_-]{6,64})\/complete$/);
+        if (doneMatch && request.method === 'POST') {
+          await touchBridgeSeen(env, request.headers.get('X-Bridge-Host'));
+          const jobId = doneMatch[1];
+          const body = (await request.json().catch(() => null)) as {
+            imageBase64?: string;
+            contentType?: string;
+            caption?: string;
+          } | null;
+          if (!body?.imageBase64) {
+            return json({ error: '缺少 imageBase64 图像数据' }, 400);
+          }
+          const contentType = body.contentType || 'image/webp';
+          if (!/^image\/(webp|png|jpeg|avif)/i.test(contentType)) {
+            return json({ error: '仅支持 webp / png / jpeg 格式' }, 400);
+          }
+          const bytes = base64ToBytes(body.imageBase64);
+          if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) {
+            return json({ error: '回传图片体积超出 5MB 限制' }, 413);
+          }
+
+          const { jobs } = await loadRenderQueue(env);
+          const idx = jobs.findIndex((j) => j.id === jobId);
+          if (idx === -1) return json({ error: '任务不存在' }, 404);
+          const target = jobs[idx];
+
+          const newImgId = crypto.randomUUID().replace(/-/g, '');
+          const nowIso = new Date().toISOString();
+          await env.WARDROBE_KV.put(`img:${newImgId}`, bytes, {
+            metadata: {
+              contentType,
+              size: bytes.byteLength,
+              createdAt: nowIso,
+              source: 'antigravity-bridge',
+            },
+          });
+
+          const catalog = ((await env.WARDROBE_KV.get(CATALOG_KEY, 'json')) || defaultCatalog()) as any;
+          let replacedOldId: string | undefined;
+
+          if (target.kind === 'outfit_tryon') {
+            const outfits: any[] = Array.isArray(catalog.outfits) ? catalog.outfits : [];
+            const targetSig = slotsSignature(target.slots);
+            let outfitIdx = target.outfitId
+              ? outfits.findIndex((o) => o.id === target.outfitId)
+              : -1;
+            if (outfitIdx === -1 && target.slots) {
+              outfitIdx = outfits.findIndex((o) => slotsSignature(o.slots) === targetSig);
+            }
+            if (outfitIdx >= 0) {
+              replacedOldId = outfits[outfitIdx].tryOnImageId;
+              outfits[outfitIdx] = {
+                ...outfits[outfitIdx],
+                tryOnImageId: newImgId,
+                tryOnImageSize: bytes.byteLength,
+                tryOnCaption: body.caption || outfits[outfitIdx].tryOnCaption || 'Antigravity 真实试穿大片',
+              };
+            } else {
+              outfits.unshift({
+                id: target.outfitId || `look_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`,
+                name: target.outfitName || `AI 试穿穿搭 ${nowIso.slice(0, 10)}`,
+                occasion: '日常通勤',
+                seasons: ['spring', 'autumn'],
+                slots: target.slots || {},
+                tryOnImageId: newImgId,
+                tryOnImageSize: bytes.byteLength,
+                tryOnCaption: body.caption || 'Antigravity 真实试穿大片',
+                createdAt: nowIso,
+              });
+            }
+            catalog.outfits = outfits;
+          } else if (target.kind === 'garment_wash' && target.garmentId) {
+            const items: any[] = Array.isArray(catalog.items) ? catalog.items : [];
+            const itemIdx = items.findIndex((it) => it.id === target.garmentId);
+            if (itemIdx >= 0) {
+              const side = target.garmentSide === 'back' ? 'back' : 'front';
+              if (side === 'back') {
+                replacedOldId = items[itemIdx].backImageId;
+                items[itemIdx] = {
+                  ...items[itemIdx],
+                  backImageId: newImgId,
+                  backSize: bytes.byteLength,
+                  updatedAt: nowIso,
+                };
+              } else {
+                replacedOldId = items[itemIdx].frontImageId;
+                items[itemIdx] = {
+                  ...items[itemIdx],
+                  frontImageId: newImgId,
+                  frontSize: bytes.byteLength,
+                  updatedAt: nowIso,
+                };
+              }
+              catalog.items = items;
+            }
+          }
+
+          catalog.updatedAt = nowIso;
+          await env.WARDROBE_KV.put(CATALOG_KEY, JSON.stringify(catalog));
+
+          if (replacedOldId && replacedOldId !== newImgId) {
+            await env.WARDROBE_KV.delete(`img:${replacedOldId}`).catch(() => {});
+          }
+
+          jobs[idx] = {
+            ...target,
+            status: 'done',
+            resultImageId: newImgId,
+            completedAt: nowIso,
+            updatedAt: nowIso,
+            error: undefined,
+          };
+          await saveRenderQueue(env, jobs);
+
+          return json({
+            ok: true,
+            jobId,
+            resultImageId: newImgId,
+            size: bytes.byteLength,
+          });
+        }
+
+        // B5. 任务失败回传
+        const failMatch = pathname.match(/^\/api\/bridge\/jobs\/([a-zA-Z0-9_-]{6,64})\/fail$/);
+        if (failMatch && request.method === 'POST') {
+          await touchBridgeSeen(env, request.headers.get('X-Bridge-Host'));
+          const jobId = failMatch[1];
+          const body = (await request.json().catch(() => null)) as { error?: string } | null;
+          const { jobs } = await loadRenderQueue(env);
+          const idx = jobs.findIndex((j) => j.id === jobId);
+          if (idx === -1) return json({ error: '任务不存在' }, 404);
+          jobs[idx] = {
+            ...jobs[idx],
+            status: 'failed',
+            error: String(body?.error || '电脑端生图执行失败').slice(0, 240),
+            updatedAt: new Date().toISOString(),
+          };
+          await saveRenderQueue(env, jobs);
+          return json({ ok: true, jobId });
+        }
+
+        return json({ error: 'Bridge API 路由不存在' }, 404);
       }
 
       // ===== 以下所有接口均需通过私人访问口令校验 =====
@@ -464,75 +875,107 @@ export default {
         });
       }
 
-      // 13. Google Gemini API 透明代理（用于 AI 真实试穿、棚拍洗图与识图；不存储、不记录用户 API Key）
-      if (pathname === '/api/gemini/test' && request.method === 'POST') {
-        const body = (await request.json().catch(() => null)) as {
-          baseUrl?: string;
-          apiKey?: string;
-        } | null;
-        const baseUrl = String(body?.baseUrl || 'https://generativelanguage.googleapis.com')
-          .trim()
-          .replace(/\/+$/, '');
-        const apiKey = String(body?.apiKey ?? '').trim();
-        if (!apiKey) {
-          return json({ error: '请填写 Google Gemini API Key' }, 400);
+      // 13. 云端 Antigravity 自动画图任务队列（用户浏览器 Cookie 鉴权）
+      if (pathname === '/api/tryon/jobs' && request.method === 'GET') {
+        const [{ jobs, mutated }, status] = await Promise.all([
+          loadRenderQueue(env),
+          getBridgeStatus(env),
+        ]);
+        if (mutated) {
+          await saveRenderQueue(env, jobs);
         }
-        const endpoint = `${baseUrl}/v1beta/models?pageSize=20`;
-        if (!isAllowedPublicHttpsUrl(endpoint)) {
-          return json({ error: '仅允许转发至公网 HTTPS Gemini 接口地址' }, 400);
-        }
-        const upstream = await fetch(endpoint, {
-          method: 'GET',
-          headers: { 'x-goog-api-key': apiKey },
-        });
-        const text = await upstream.text();
-        return new Response(text, {
-          status: upstream.status,
-          headers: {
-            'Content-Type': upstream.headers.get('Content-Type') || 'application/json; charset=utf-8',
-            'Cache-Control': 'no-store',
-          },
+        return json({
+          ok: true,
+          jobs,
+          ...status,
         });
       }
 
-      if (pathname === '/api/gemini/generate' && request.method === 'POST') {
+      if (pathname === '/api/tryon/jobs' && request.method === 'POST') {
         const body = (await request.json().catch(() => null)) as {
-          baseUrl?: string;
-          apiKey?: string;
-          model?: string;
-          payload?: Record<string, unknown>;
+          kind?: 'outfit_tryon' | 'garment_wash';
+          outfitId?: string;
+          outfitName?: string;
+          slots?: Record<string, string | undefined>;
+          viewMode?: 'front' | 'front_back' | 'three_view';
+          scene?: 'studio_white' | 'editorial_warm' | 'street_natural' | 'business_window';
+          customNote?: string;
+          garmentId?: string;
+          garmentName?: string;
+          garmentSide?: 'front' | 'back';
         } | null;
-        const baseUrl = String(body?.baseUrl || 'https://generativelanguage.googleapis.com')
-          .trim()
-          .replace(/\/+$/, '');
-        const apiKey = String(body?.apiKey ?? '').trim();
-        const model = String(body?.model ?? '').trim();
-        if (!apiKey || !model || !body?.payload || typeof body.payload !== 'object') {
-          return json({ error: '缺少 Gemini 请求参数（apiKey / model / payload）' }, 400);
+
+        const kind = body?.kind === 'garment_wash' ? 'garment_wash' : 'outfit_tryon';
+        if (kind === 'outfit_tryon' && !body?.outfitId && !body?.slots) {
+          return json({ error: '缺少穿搭信息，无法派单' }, 400);
         }
-        if (!/^[a-zA-Z0-9._-]{2,80}$/.test(model)) {
-          return json({ error: 'Gemini 模型名称格式无效' }, 400);
+        if (kind === 'garment_wash' && !body?.garmentId) {
+          return json({ error: '缺少衣物 ID，无法派单洗图' }, 400);
         }
-        const endpoint = `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-        if (!isAllowedPublicHttpsUrl(endpoint)) {
-          return json({ error: '仅允许转发至公网 HTTPS Gemini 接口地址' }, 400);
-        }
-        const upstream = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: JSON.stringify(body.payload),
+
+        const { jobs } = await loadRenderQueue(env);
+        const existing = jobs.find((j) => {
+          if (j.status !== 'pending' && j.status !== 'running') return false;
+          if (kind === 'outfit_tryon') {
+            if (body?.outfitId && j.outfitId === body.outfitId) return true;
+            if (body?.slots && j.slots && slotsSignature(j.slots) === slotsSignature(body.slots)) {
+              return true;
+            }
+            return false;
+          }
+          return (
+            j.kind === 'garment_wash' &&
+            j.garmentId === body?.garmentId &&
+            (j.garmentSide || 'front') === (body?.garmentSide || 'front')
+          );
         });
-        const text = await upstream.text();
-        return new Response(text, {
-          status: upstream.status,
-          headers: {
-            'Content-Type': upstream.headers.get('Content-Type') || 'application/json; charset=utf-8',
-            'Cache-Control': 'no-store',
-          },
-        });
+
+        if (existing) {
+          return json({ ok: true, job: existing, deduplicated: true });
+        }
+
+        const nowIso = new Date().toISOString();
+        const newJob: RenderJob = {
+          id: `job_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
+          kind,
+          status: 'pending',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          outfitId: body?.outfitId,
+          outfitName: body?.outfitName ? String(body.outfitName).slice(0, 80) : undefined,
+          slots: body?.slots,
+          viewMode: body?.viewMode || 'front',
+          scene: body?.scene || 'editorial_warm',
+          customNote: body?.customNote ? String(body.customNote).slice(0, 200) : undefined,
+          garmentId: body?.garmentId,
+          garmentName: body?.garmentName ? String(body.garmentName).slice(0, 80) : undefined,
+          garmentSide: body?.garmentSide === 'back' ? 'back' : 'front',
+        };
+        await saveRenderQueue(env, [newJob, ...jobs]);
+        return json({ ok: true, job: newJob });
+      }
+
+      const jobDelMatch = pathname.match(/^\/api\/tryon\/jobs\/([a-zA-Z0-9_-]{6,64})$/);
+      if (jobDelMatch && request.method === 'DELETE') {
+        const jobId = jobDelMatch[1];
+        const { jobs } = await loadRenderQueue(env);
+        const next = jobs.filter((j) => j.id !== jobId);
+        await saveRenderQueue(env, next);
+        return json({ ok: true, deleted: jobId });
+      }
+
+      // 14. 生成/重置本机 Antigravity 桥接令牌（仅存 SHA-256 哈希于 KV，明文仅返回一次）
+      if (pathname === '/api/tryon/bridge-token' && request.method === 'POST') {
+        const token = `atb_${toHex(crypto.getRandomValues(new Uint8Array(24)))}`;
+        const tokenHashHex = await sha256Hex(token);
+        const nowIso = new Date().toISOString();
+        const rec: BridgeRecord = {
+          tokenHashHex,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        await env.WARDROBE_KV.put(BRIDGE_KEY, JSON.stringify(rec));
+        return json({ ok: true, token, createdAt: nowIso });
       }
 
       return json({ error: 'API 路由不存在' }, 404);

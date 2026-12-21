@@ -18,10 +18,12 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Wand2,
   WashingMachine,
 } from 'lucide-react';
 import type {
   CategoryKey,
+  CloudRenderJob,
   GarmentItem,
   GarmentStatus,
   SeasonKey,
@@ -35,24 +37,28 @@ import { AnimatedNumber, EASE_EDITORIAL, SpotlightCard } from './MotionPrimitive
 interface ClosetViewProps {
   mode: StorageMode;
   items: GarmentItem[];
+  renderJobs: CloudRenderJob[];
   onAddNew: () => void;
   onBatchImport: () => void;
   onEdit: (item: GarmentItem, initialSide?: 'front' | 'back') => void;
   onDelete: (item: GarmentItem) => void;
   onTryOn3D: (item: GarmentItem) => void;
   onQuickStatusChange: (item: GarmentItem, nextStatus: GarmentStatus) => Promise<void>;
+  onDispatchGarmentWash: (item: GarmentItem, side: 'front' | 'back') => Promise<void>;
   onSeedDemo: () => Promise<void>;
 }
 
 export const ClosetView: React.FC<ClosetViewProps> = ({
   mode,
   items,
+  renderJobs,
   onAddNew,
   onBatchImport,
   onEdit,
   onDelete,
   onTryOn3D,
   onQuickStatusChange,
+  onDispatchGarmentWash,
   onSeedDemo,
 }) => {
   const [search, setSearch] = useState('');
@@ -414,6 +420,12 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
             const unit = CATEGORY_MAP[item.category].unitLabel;
             const statusMeta = STATUS_MAP[item.status] || STATUS_MAP.in_closet;
             const isInCloset = item.status === 'in_closet';
+            const activeWashJob = renderJobs.find(
+              (j) =>
+                j.kind === 'garment_wash' &&
+                j.garmentId === item.id &&
+                (j.status === 'pending' || j.status === 'running')
+            );
 
             return (
               <motion.article
@@ -467,11 +479,16 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                     )}
                   </div>
 
-                  {!isInCloset && (
+                  {activeWashJob ? (
+                    <span className="status-corner-badge st-washing">
+                      <Loader2 size={10} className="spin" style={{ display: 'inline', marginRight: 3 }} />
+                      {activeWashJob.status === 'running' ? '洗棚拍中' : '排队洗图'}
+                    </span>
+                  ) : !isInCloset ? (
                     <span className={`status-corner-badge st-${item.status}`}>
                       {statusMeta.short}
                     </span>
-                  )}
+                  ) : null}
 
                   {item.backImageId ? (
                     <button
@@ -556,6 +573,27 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                       </>
                     )}
                   </button>
+                  {mode === 'cloud' && (
+                    <button
+                      type="button"
+                      className="card-act-btn card-act-icon"
+                      disabled={Boolean(activeWashJob)}
+                      onClick={() =>
+                        onDispatchGarmentWash(
+                          item,
+                          isFlipped && item.backImageId ? 'back' : 'front'
+                        )
+                      }
+                      title={
+                        activeWashJob
+                          ? '电脑 Antigravity 正在将此单品洗成高定棚拍白底图…'
+                          : '派给电脑 Antigravity 洗成高定棚拍白底图'
+                      }
+                      aria-label="派电脑洗棚拍图"
+                    >
+                      {activeWashJob ? <Loader2 size={13} className="spin" /> : <Wand2 size={13} />}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="card-act-btn"

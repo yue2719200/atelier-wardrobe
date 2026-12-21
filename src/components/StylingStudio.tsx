@@ -4,6 +4,7 @@ import {
   Box,
   CheckCircle2,
   Dices,
+  Laptop,
   Layers,
   Lock,
   Save,
@@ -16,13 +17,16 @@ import type {
   BodyShapeKey,
   CanvasPlacement,
   CategoryKey,
+  CloudRenderJob,
   GarmentItem,
-  GeminiSettings,
   OutfitRecord,
   OutfitSlots,
   SeasonKey,
   StorageMode,
   TempKey,
+  TryOnSceneMode,
+  TryOnViewMode,
+  UserPreferences,
   WeatherInfo,
 } from '../types';
 import { OCCASION_OPTIONS, SEASONS, TEMP_RANGES } from '../data/taxonomy';
@@ -38,17 +42,30 @@ interface StylingStudioProps {
   mode: StorageMode;
   theme: 'light' | 'dark';
   bodyShape: BodyShapeKey;
+  preferences: UserPreferences;
   items: GarmentItem[];
   outfits: OutfitRecord[];
   slots: OutfitSlots;
   placements: CanvasPlacement[];
   weather: WeatherInfo | null;
-  geminiSettings: GeminiSettings;
+  renderJobs: CloudRenderJob[];
+  bridgeConfigured: boolean;
+  bridgeOnline: boolean;
   onChangeSlots: (slots: OutfitSlots, autoRebuildPlacements?: boolean) => void;
   onChangePlacements: (placements: CanvasPlacement[]) => void;
   onChangeBodyShape: (shape: BodyShapeKey) => void;
   onSaveOutfit: (record: OutfitRecord) => Promise<void>;
+  onDispatchOutfitTryOn: (opts: {
+    slots: OutfitSlots;
+    outfit?: OutfitRecord;
+    viewMode?: TryOnViewMode;
+    scene?: TryOnSceneMode;
+    customNote?: string;
+  }) => Promise<void>;
+  onCancelRenderJob: (jobId: string) => Promise<void>;
   onSaveTryOnToCloud: (blob: Blob, slots: OutfitSlots, caption?: string) => Promise<void>;
+  onUploadCloudAvatar: (blob: Blob) => Promise<void>;
+  onClearCloudAvatar: () => Promise<void>;
   onMarkWornToday: (itemIds: string[], currentSlots: OutfitSlots) => Promise<void>;
   onEditItemBack: (item: GarmentItem) => void;
   onSaveFitAdjust: (itemId: string, fitAdjust: { yOffset: number; scale: number }) => Promise<void>;
@@ -103,17 +120,24 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   mode,
   theme,
   bodyShape,
+  preferences,
   items,
   outfits,
   slots,
   placements,
   weather,
-  geminiSettings,
+  renderJobs,
+  bridgeConfigured,
+  bridgeOnline,
   onChangeSlots,
   onChangePlacements,
   onChangeBodyShape,
   onSaveOutfit,
+  onDispatchOutfitTryOn,
+  onCancelRenderJob,
   onSaveTryOnToCloud,
+  onUploadCloudAvatar,
+  onClearCloudAvatar,
   onMarkWornToday,
   onEditItemBack,
   onSaveFitAdjust,
@@ -206,7 +230,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
     onChangeSlots(next, true);
   };
 
-  const handleSaveSubmit = async () => {
+  const handleSaveSubmit = async (alsoDispatchTryOn = false) => {
     if (selectedIds.length === 0) return;
     setSaving(true);
     try {
@@ -228,6 +252,16 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
       setShowSaveDialog(false);
       setLookName('');
       setLookNote('');
+      if (alsoDispatchTryOn && mode === 'cloud') {
+        setStageMode('ai');
+        await onDispatchOutfitTryOn({
+          slots: record.slots,
+          outfit: record,
+          viewMode: 'front',
+          scene: 'editorial_warm',
+          customNote: record.note,
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -339,8 +373,15 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
             slots={slots}
             itemsById={itemsById}
             outfits={outfits}
-            geminiSettings={geminiSettings}
+            preferences={preferences}
+            renderJobs={renderJobs}
+            bridgeConfigured={bridgeConfigured}
+            bridgeOnline={bridgeOnline}
+            onDispatchOutfitTryOn={onDispatchOutfitTryOn}
+            onCancelRenderJob={onCancelRenderJob}
             onSaveTryOnToCloud={onSaveTryOnToCloud}
+            onUploadCloudAvatar={onUploadCloudAvatar}
+            onClearCloudAvatar={onClearCloudAvatar}
             onOpenSettings={onOpenSettings}
           />
         )}
@@ -550,9 +591,18 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
             <button className="btn" onClick={() => setShowSaveDialog(false)}>
               取消
             </button>
-            <button className="btn btn-primary" disabled={saving} onClick={handleSaveSubmit}>
-              <Save size={15} /> {saving ? '保存中…' : '保存至穿搭集'}
+            <button className="btn" disabled={saving} onClick={() => handleSaveSubmit(false)}>
+              <Save size={15} /> {saving ? '保存中…' : '仅保存穿搭'}
             </button>
+            {mode === 'cloud' && (
+              <button
+                className="btn btn-primary btn-shimmer"
+                disabled={saving}
+                onClick={() => handleSaveSubmit(true)}
+              >
+                <Laptop size={15} /> {saving ? '处理中…' : '保存并派电脑画试穿'}
+              </button>
+            )}
           </div>
         </MotionModal>
       )}

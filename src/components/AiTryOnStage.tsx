@@ -1,42 +1,33 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
-  CloudUpload,
+  Clock,
   Download,
   ImagePlus,
+  Laptop,
   Loader2,
   Maximize2,
   Settings,
   ShieldCheck,
   Sparkles,
-  Trash2,
   Upload,
   UserCheck,
   Wand2,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type {
   BodyShapeKey,
+  CloudRenderJob,
   GarmentItem,
-  GeminiSettings,
   OutfitRecord,
   OutfitSlots,
   StorageMode,
-  TryOnRenderRecord,
   TryOnSceneMode,
   TryOnViewMode,
+  UserPreferences,
 } from '../types';
-import {
-  dataUrlToBlob,
-  deleteSelfAvatarBlob,
-  loadSelfAvatarBlob,
-  loadSelfAvatarUrl,
-  loadTryOnHistory,
-  resolveImageUrl,
-  saveSelfAvatarBlob,
-  saveTryOnHistory,
-} from '../lib/storage';
-import { generateGeminiVirtualTryOn } from '../lib/gemini';
+import { resolveImageUrl } from '../lib/storage';
 import { GarmentImage } from './GarmentImage';
 
 interface AiTryOnStageProps {
@@ -45,8 +36,21 @@ interface AiTryOnStageProps {
   slots: OutfitSlots;
   itemsById: Map<string, GarmentItem>;
   outfits: OutfitRecord[];
-  geminiSettings: GeminiSettings;
+  preferences: UserPreferences;
+  renderJobs: CloudRenderJob[];
+  bridgeConfigured: boolean;
+  bridgeOnline: boolean;
+  onDispatchOutfitTryOn: (opts: {
+    slots: OutfitSlots;
+    outfit?: OutfitRecord;
+    viewMode: TryOnViewMode;
+    scene: TryOnSceneMode;
+    customNote?: string;
+  }) => Promise<void>;
+  onCancelRenderJob: (jobId: string) => Promise<void>;
   onSaveTryOnToCloud: (blob: Blob, slots: OutfitSlots, caption?: string) => Promise<void>;
+  onUploadCloudAvatar: (blob: Blob) => Promise<void>;
+  onClearCloudAvatar: () => Promise<void>;
   onOpenSettings: () => void;
 }
 
@@ -63,9 +67,10 @@ const SCENE_OPTIONS: { key: TryOnSceneMode; label: string }[] = [
   { key: 'business_window', label: '商务落地窗' },
 ];
 
-function slotsSignature(slots: OutfitSlots): string {
+function slotsSignature(slots?: OutfitSlots): string {
+  const s = slots || {};
   return (['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
-    .map((k) => `${k}:${slots[k] || ''}`)
+    .map((k) => `${k}:${s[k] || ''}`)
     .join('|');
 }
 
@@ -99,23 +104,27 @@ async function compressFileToWebpBlob(inputBlob: Blob, maxDim = 1440): Promise<B
 
 export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
   mode,
-  bodyShape,
   slots,
   itemsById,
   outfits,
-  geminiSettings,
+  preferences,
+  renderJobs,
+  bridgeConfigured,
+  bridgeOnline,
+  onDispatchOutfitTryOn,
+  onCancelRenderJob,
   onSaveTryOnToCloud,
+  onUploadCloudAvatar,
+  onClearCloudAvatar,
   onOpenSettings,
 }) => {
   const [viewMode, setViewMode] = useState<TryOnViewMode>('front');
   const [scene, setScene] = useState<TryOnSceneMode>('editorial_warm');
   const [customNote, setCustomNote] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [generating, setGenerating] = useState(false);
+  const [dispatching, setDispatching] = useState(false);
   const [savingCloud, setSavingCloud] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [history, setHistory] = useState<TryOnRenderRecord[]>(() => loadTryOnHistory());
-  const [selectedLocalId, setSelectedLocalId] = useState<string>('');
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
@@ -138,107 +147,82 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
 
   const currentSig = useMemo(() => slotsSignature(slots), [slots]);
 
-  /** 智能命中：检测当前穿搭组合是否已经在云端 KV 存过 AI 试穿大片（零算力秒复用） */
-  const matchedCloudOutfit = useMemo(() => {
+  /** 匹配当前穿搭组合对应的 Lookbook 记录（是否已有云端大片） */
+  const matchedOutfit = useMemo(() => {
     if (activeItems.length === 0) return null;
-    return outfits.find((o) => Boolean(o.tryOnImageId) && slotsSignature(o.slots) === currentSig) ?? null;
+    return outfits.find((o) => slotsSignature(o.slots) === currentSig) ?? null;
   }, [outfits, currentSig, activeItems.length]);
 
-  // 切换衣物组合时，若命中云端大片则优先切回展示云端缓存，避免误看上一套的本地图
-  useEffect(() => {
-    setSelectedLocalId('');
-  }, [currentSig]);
+  const matchedCloudOutfit = matchedOutfit?.tryOnImageId ? matchedOutfit : null;
 
-  useEffect(() => {
-    let alive = true;
-    loadSelfAvatarUrl().then((u) => {
-      if (alive) setAvatarUrl(u);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
+  /** 匹配当前穿搭正在排队或绘制中的云端任务 */
+  const activeJob = useMemo(() => {
+    if (activeItems.length === 0) return null;
+    return (
+      renderJobs.find(
+        (j) =>
+          j.kind === 'outfit_tryon' &&
+          (j.status === 'pending' || j.status === 'running') &&
+          ((matchedOutfit && j.outfitId === matchedOutfit.id) ||
+            (j.slots && slotsSignature(j.slots) === currentSig))
+      ) ?? null
+    );
+  }, [renderJobs, matchedOutfit, currentSig, activeItems.length]);
 
-  const isGeminiReady = Boolean(geminiSettings.enabled && geminiSettings.apiKey.trim());
-  const selectedLocalRecord = selectedLocalId
-    ? history.find((h) => h.id === selectedLocalId) ?? null
-    : null;
-
-  // 显示优先级：用户刚生成/手动点选的本机记录 > 当前穿搭命中的云端已存大片 > 空态引导
-  const showingCloudCache = Boolean(!selectedLocalRecord && matchedCloudOutfit?.tryOnImageId);
+  /** 最近一次同穿搭失败任务（便于提示用户重试） */
+  const recentFailedJob = useMemo(() => {
+    if (activeJob || activeItems.length === 0) return null;
+    return (
+      renderJobs.find(
+        (j) =>
+          j.kind === 'outfit_tryon' &&
+          j.status === 'failed' &&
+          ((matchedOutfit && j.outfitId === matchedOutfit.id) ||
+            (j.slots && slotsSignature(j.slots) === currentSig))
+      ) ?? null
+    );
+  }, [renderJobs, activeJob, matchedOutfit, currentSig, activeItems.length]);
 
   const handleUploadAvatar = async (file: File) => {
+    setAvatarBusy(true);
     setErrorMsg(null);
-    const url = await saveSelfAvatarBlob(file);
-    setAvatarUrl(url);
+    try {
+      const webpBlob = await compressFileToWebpBlob(file, 1080);
+      await onUploadCloudAvatar(webpBlob);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : '上传本人参考照失败');
+    } finally {
+      setAvatarBusy(false);
+    }
   };
 
-  const handleClearAvatar = async () => {
-    await deleteSelfAvatarBlob();
-    setAvatarUrl(null);
-  };
-
-  const handleGenerate = async () => {
-    if (!isGeminiReady) {
-      onOpenSettings();
+  const handleDispatch = async () => {
+    if (mode !== 'cloud') {
+      setErrorMsg('当前为本机离线模式，请先切换为 Cloudflare 云同步模式后再派单给电脑 Antigravity。');
       return;
     }
     if (activeItems.length === 0) {
       setErrorMsg('请先在右侧 7 大部位里至少选 1 件衣物');
       return;
     }
-    setGenerating(true);
+    setDispatching(true);
     setErrorMsg(null);
     try {
-      const avatarBlob = await loadSelfAvatarBlob();
-      const res = await generateGeminiVirtualTryOn({
-        mode,
-        settings: geminiSettings,
-        items: activeItems,
-        bodyShape,
+      await onDispatchOutfitTryOn({
+        slots,
+        outfit: matchedOutfit ?? undefined,
         viewMode,
         scene,
-        selfAvatarBlob: avatarBlob,
-        customNote,
+        customNote: customNote.trim() || undefined,
       });
-      const rec: TryOnRenderRecord = {
-        id: `tryon_${Date.now()}`,
-        imageDataUrl: res.imageDataUrl,
-        viewMode,
-        scene,
-        modelUsed: res.modelUsed,
-        itemNames: activeItems.map((x) => x.item.subCategory),
-        caption: res.caption || undefined,
-        createdAt: new Date().toISOString(),
-      };
-      const nextHist = [rec, ...history].slice(0, 8);
-      setHistory(nextHist);
-      setSelectedLocalId(rec.id);
-      saveTryOnHistory(nextHist);
     } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : 'Gemini 试穿生成失败');
+      setErrorMsg(e instanceof Error ? e.message : '派发云端画图任务失败');
     } finally {
-      setGenerating(false);
+      setDispatching(false);
     }
   };
 
-  const handleSaveCurrentLocalToCloud = async () => {
-    if (!selectedLocalRecord || activeItems.length === 0) return;
-    setSavingCloud(true);
-    setErrorMsg(null);
-    try {
-      const rawBlob = await dataUrlToBlob(selectedLocalRecord.imageDataUrl);
-      const webpBlob = await compressFileToWebpBlob(rawBlob, 1440);
-      await onSaveTryOnToCloud(webpBlob, slots, selectedLocalRecord.caption);
-      setSelectedLocalId('');
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : '保存至云端失败');
-    } finally {
-      setSavingCloud(false);
-    }
-  };
-
-  /** 支持直接导入外部（如 Antigravity / 其他 AI）画好的试穿大片并一键存入云端 Lookbook */
+  /** 也保留手动导入外部画好大片直接存云端 KV 的通道 */
   const handleUploadExternalTryOn = async (file: File) => {
     if (activeItems.length === 0) {
       setErrorMsg('请先在右侧选中这套穿搭对应的衣物，再上传成图绑定到云端');
@@ -249,7 +233,6 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
     try {
       const webpBlob = await compressFileToWebpBlob(file, 1440);
       await onSaveTryOnToCloud(webpBlob, slots);
-      setSelectedLocalId('');
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : '上传成图至云端失败');
     } finally {
@@ -273,33 +256,27 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
     a.click();
   };
 
-  const handleDownloadLocal = (rec: TryOnRenderRecord) => {
-    const a = document.createElement('a');
-    a.href = rec.imageDataUrl;
-    a.download = `atelier-ai-tryon-${rec.createdAt.slice(0, 10)}.jpg`;
-    a.click();
-  };
-
-  const handleDeleteLocalRecord = (id: string) => {
-    const rest = history.filter((h) => h.id !== id);
-    setHistory(rest);
-    saveTryOnHistory(rest);
-    if (selectedLocalId === id) setSelectedLocalId('');
-  };
+  const avatarImageId = preferences.avatarImageId;
 
   return (
     <div className="ai-tryon-shell">
-      {/* 顶部栏：云端复用状态 / Google Gemini 状态与本机参考照 */}
+      {/* 顶部栏：电脑 Antigravity 桥接在线态 + 本人云端参考照 + 手动上传 */}
       <div className="ai-tryon-topbar">
         <div className="ai-tryon-badge">
           <Sparkles size={13} />
-          <span>AI 真实贴合试穿</span>
-          {showingCloudCache ? (
+          <span>Antigravity 真实试穿</span>
+          {activeJob ? (
+            <em className="ai-pending-dot">
+              {activeJob.status === 'running' ? '电脑正在绘图中…' : '云端排队中'}
+            </em>
+          ) : matchedCloudOutfit ? (
             <em className="ai-ready-dot">已命中云端大片 · 零算力复用</em>
-          ) : isGeminiReady ? (
-            <em className="ai-ready-dot">Gemini 就绪</em>
+          ) : mode === 'cloud' && bridgeOnline ? (
+            <em className="ai-ready-dot">电脑在线 · 自动接单</em>
           ) : (
-            <em className="ai-pending-dot">支持 Gemini / 电脑代画写回</em>
+            <em className="ai-pending-dot">
+              {bridgeConfigured ? '电脑离线 · 下单自动排队' : '待启用电脑桥接'}
+            </em>
           )}
         </div>
 
@@ -309,31 +286,43 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
             className="btn btn-sm"
             disabled={savingCloud || activeItems.length === 0}
             onClick={() => externalImgRef.current?.click()}
-            title="把电脑 Antigravity 或外部画好的试穿大片直接绑定存进这套穿搭的云端 KV"
+            title="手动导入已画好的试穿图绑定至这套穿搭云端 KV"
           >
             {savingCloud ? <Loader2 size={13} className="spin" /> : <Upload size={13} />}
-            <span className="hide-xs">传成图存云端</span>
+            <span className="hide-xs">传成图</span>
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${avatarUrl ? 'btn-accent' : ''}`}
+            className={`btn btn-sm ${avatarImageId ? 'btn-accent' : ''}`}
+            disabled={avatarBusy}
             onClick={() => avatarInputRef.current?.click()}
-            title="上传你的全身参考照（仅存本机浏览器，不上云）"
+            title="上传本人全身参考照存入私人 KV，电脑 Antigravity 画试穿时会自动参考你的身形与脸部"
           >
-            {avatarUrl ? <UserCheck size={13} /> : <ImagePlus size={13} />}
-            <span>{avatarUrl ? '已设底照' : '本人照'}</span>
+            {avatarBusy ? (
+              <Loader2 size={13} className="spin" />
+            ) : avatarImageId ? (
+              <UserCheck size={13} />
+            ) : (
+              <ImagePlus size={13} />
+            )}
+            <span>{avatarImageId ? '已设底照' : '本人照'}</span>
           </button>
-          {avatarUrl && (
+          {avatarImageId && (
             <button
               type="button"
               className="micro-icon"
-              onClick={handleClearAvatar}
-              title="清除本机参考照"
+              onClick={onClearCloudAvatar}
+              title="清除云端本人参考照"
             >
               <X size={13} />
             </button>
           )}
-          <button type="button" className="icon-btn-sm" onClick={onOpenSettings} title="配置 Google Gemini API">
+          <button
+            type="button"
+            className="icon-btn-sm"
+            onClick={onOpenSettings}
+            title="电脑 Antigravity 桥接与模特体型设置"
+          >
             <Settings size={14} />
           </button>
           <input
@@ -361,64 +350,51 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
         </div>
       </div>
 
-      {/* 主展示区：加载态 / 刚生成的本机图 / 云端已存命中大片 / 引导页 */}
+      {/* 主展示区：进行中云端队列 / 云端命中大片 / 空态引导 */}
       <div className="ai-tryon-viewport">
-        {generating ? (
+        {activeJob ? (
           <div className="ai-tryon-loading">
-            <Loader2 size={30} className="spin" />
-            <strong>Gemini 正在按真实布料与身形渲染上身大片…</strong>
-            <p className="muted-xs">
-              已打包 {activeItems.length} 件单品高清贴图{avatarUrl ? ' + 本人参考照' : ''}，画好后可一键存云端永久复用
-            </p>
-          </div>
-        ) : selectedLocalRecord ? (
-          <div className="ai-tryon-result-wrap">
-            <img
-              src={selectedLocalRecord.imageDataUrl}
-              alt="Gemini AI 真实试穿效果"
-              className="ai-tryon-result-img"
-              onClick={() => setLightboxUrl(selectedLocalRecord.imageDataUrl)}
-            />
-            <div className="ai-result-actions">
-              <button
-                type="button"
-                className="hud-pill hud-pill-accent"
-                disabled={savingCloud}
-                onClick={handleSaveCurrentLocalToCloud}
-                title="压缩并存入云端 KV，手机电脑以后秒开零算力复用"
-              >
-                {savingCloud ? <Loader2 size={12} className="spin" /> : <CloudUpload size={12} />}
-                <span>存云端复用</span>
-              </button>
-              <button
-                type="button"
-                className="hud-pill"
-                onClick={() => setLightboxUrl(selectedLocalRecord.imageDataUrl)}
-                title="全屏高清查看"
-              >
-                <Maximize2 size={12} />
-              </button>
-              <button
-                type="button"
-                className="hud-pill"
-                onClick={() => handleDownloadLocal(selectedLocalRecord)}
-                title="保存本地"
-              >
-                <Download size={12} />
-              </button>
-              <button
-                type="button"
-                className="hud-pill"
-                onClick={() => handleDeleteLocalRecord(selectedLocalRecord.id)}
-                title="关闭/删除本地预览"
-              >
-                <Trash2 size={12} />
-              </button>
+            <div className="bridge-job-icon">
+              {activeJob.status === 'running' ? (
+                <Loader2 size={28} className="spin" />
+              ) : (
+                <Clock size={26} />
+              )}
             </div>
+            <strong>
+              {activeJob.status === 'running'
+                ? '电脑 Antigravity 正在绘制真实布料贴合大片…'
+                : bridgeOnline
+                  ? '已派单至云端队列，电脑 Antigravity 15 秒内自动认领…'
+                  : '已加入云端队列 · 电脑离线，待开机启动 Antigravity 后自动接单'}
+            </strong>
+            <p className="muted-xs">
+              画好后将自动压缩为高清 WebP 回传至云端 KV 并刷新展示，你可以先离开此页面去做其他事。
+            </p>
+            {activeItems.length > 0 && (
+              <div className="ai-preview-strip">
+                {activeItems.map(({ item }) => (
+                  <div key={item.id} className="ai-strip-chip">
+                    <GarmentImage mode={mode} imageId={item.frontImageId} alt={item.name} />
+                    <span>{item.subCategory}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm mt-4"
+              onClick={() => onCancelRenderJob(activeJob.id)}
+            >
+              <X size={13} /> 取消此绘制任务
+            </button>
           </div>
-        ) : showingCloudCache && matchedCloudOutfit?.tryOnImageId ? (
+        ) : matchedCloudOutfit?.tryOnImageId ? (
           <div className="ai-tryon-result-wrap">
-            <div onClick={handleOpenCloudLightbox} style={{ cursor: 'zoom-in', display: 'flex', justifyContent: 'center' }}>
+            <div
+              onClick={handleOpenCloudLightbox}
+              style={{ cursor: 'zoom-in', display: 'flex', justifyContent: 'center' }}
+            >
               <GarmentImage
                 mode={mode}
                 imageId={matchedCloudOutfit.tryOnImageId}
@@ -450,16 +426,16 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
             <div className="ai-placeholder-icon">
               <Wand2 size={24} />
             </div>
-            <h4>一次生成 · 永久存云端零算力复用</h4>
+            <h4>免 API Key · 派给电脑 Antigravity 自动画试穿大片</h4>
             <p className="muted-xs">
-              支持两种方式获取这套（{activeItems.length} 件单品）的真实布料贴合试穿大片：① 填 Google Gemini Key 手机直接画完一键存云端；② 先点上方「保存穿搭」，让电脑 Antigravity 画好写回 KV（或点右上角「传成图存云端」直接挂上）。
+              选好右侧单品（当前 {activeItems.length} 件）后点击下方按钮：系统会自动保存穿搭并派发云端任务，你的电脑 Antigravity 后台自动接单绘制真实褶皱贴合大片并回传云端 KV，一次生成，手机电脑永久零算力秒看。
             </p>
 
             {activeItems.length > 0 && (
               <div className="ai-preview-strip">
-                {avatarUrl && (
+                {avatarImageId && (
                   <div className="ai-strip-chip is-avatar">
-                    <img src={avatarUrl} alt="本人参考照" />
+                    <GarmentImage mode={mode} imageId={avatarImageId} alt="本人参考照" />
                     <span>本人照</span>
                   </div>
                 )}
@@ -472,28 +448,17 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
               </div>
             )}
 
-            {!isGeminiReady && (
-              <div className="settings-inline-actions mt-6" style={{ justifyContent: 'center' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm btn-shimmer"
-                  onClick={onOpenSettings}
-                >
-                  <Settings size={14} /> 配置 Google Gemini Key
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={activeItems.length === 0}
-                  onClick={() => externalImgRef.current?.click()}
-                >
-                  <Upload size={14} /> 导入已画好大片存云端
-                </button>
-              </div>
-            )}
             <div className="ai-privacy-note">
+              {bridgeOnline ? <Laptop size={12} /> : <WifiOff size={12} />}
+              <span>
+                {bridgeOnline
+                  ? '本机 Antigravity 守护进程在线，下单后约 30–60 秒自动回图'
+                  : '电脑不在线也可随时下单排队，下次打开电脑 Antigravity 会自动补画回传'}
+              </span>
+            </div>
+            <div className="ai-privacy-note" style={{ marginTop: 0 }}>
               <ShieldCheck size={12} />
-              <span>云端试穿大片压缩为 ~150 KB WebP 存入你的私人 KV，1 GB 可存数千套</span>
+              <span>成品压缩 ~150 KB WebP 存入你的私人 KV，1 GB 可存数千套</span>
             </div>
           </div>
         )}
@@ -539,57 +504,38 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
             placeholder="可选穿法细节：如 外套敞开露白T、裤脚微卷露中筒袜…"
             value={customNote}
             onChange={(e) => setCustomNote(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && !generating && handleGenerate()}
+            onKeyDown={(e) => e.key === 'Enter' && !dispatching && !activeJob && handleDispatch()}
           />
           <motion.button
             type="button"
             whileTap={{ scale: 0.96 }}
             className="btn btn-primary btn-shimmer"
-            disabled={generating || activeItems.length === 0}
-            onClick={handleGenerate}
+            disabled={dispatching || Boolean(activeJob) || activeItems.length === 0}
+            onClick={handleDispatch}
           >
-            {generating ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
+            {dispatching || activeJob ? (
+              <Loader2 size={15} className="spin" />
+            ) : (
+              <Laptop size={15} />
+            )}
             <span>
-              {isGeminiReady
-                ? generating
-                  ? '绘制中…'
-                  : showingCloudCache
-                    ? '重新绘制'
-                    : 'Gemini 实时试穿'
-                : '配置 Gemini Key'}
+              {activeJob
+                ? activeJob.status === 'running'
+                  ? '电脑绘制中…'
+                  : '排队等接单…'
+                : dispatching
+                  ? '派单中…'
+                  : matchedCloudOutfit
+                    ? '派电脑重画试穿'
+                    : '派电脑 Antigravity 画试穿'}
             </span>
           </motion.button>
         </div>
 
-        {errorMsg && <div className="alert-error">{errorMsg}</div>}
-
-        {history.length > 0 && (
-          <div className="ai-history-strip">
-            <span className="muted-xs" style={{ flexShrink: 0 }}>
-              本机草稿：
-            </span>
-            {matchedCloudOutfit?.tryOnImageId && (
-              <button
-                type="button"
-                className={`tiny-chip ${showingCloudCache ? 'active' : ''}`}
-                onClick={() => setSelectedLocalId('')}
-              >
-                云端已存
-              </button>
-            )}
-            {history.map((h) => (
-              <button
-                key={h.id}
-                type="button"
-                className={`ai-hist-thumb ${selectedLocalRecord?.id === h.id ? 'active' : ''}`}
-                onClick={() => setSelectedLocalId(h.id)}
-                title={`${h.itemNames.join(' + ')} (${h.modelUsed})`}
-              >
-                <img src={h.imageDataUrl} alt="试穿历史" />
-              </button>
-            ))}
-          </div>
+        {recentFailedJob?.error && !errorMsg && (
+          <div className="alert-error">上次任务未完成：{recentFailedJob.error}</div>
         )}
+        {errorMsg && <div className="alert-error">{errorMsg}</div>}
       </div>
 
       {/* 全屏高清预览灯箱 */}

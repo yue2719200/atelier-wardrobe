@@ -15,6 +15,9 @@ const FORBIDDEN_FILES = [
   '.dev.vars',
   '.wrangler',
   '一键部署更新.cmd',
+  'bridge.config.json',
+  '.bridge.env',
+  '.tryon-work',
 ];
 
 const IGNORE_DIRS = new Set(['.git', 'node_modules', 'dist', '.wrangler']);
@@ -45,6 +48,7 @@ const FORBIDDEN_PATTERNS = [
   { name: 'Live OpenAI/API key', regex: /\bsk-[A-Za-z0-9]{16,}\b/ },
   { name: 'GitHub personal access token', regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/ },
   { name: 'Google API key', regex: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
+  { name: 'Atelier bridge token', regex: /\batb_[0-9a-f]{32,}\b/i },
   { name: 'Private key block', regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
 ];
 

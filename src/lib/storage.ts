@@ -1,11 +1,15 @@
 import type {
   AiSettings,
   CategoryKey,
+  CloudRenderJob,
   GarmentItem,
-  GeminiSettings,
   OutfitRecord,
+  OutfitSlots,
+  RenderJobKind,
+  RenderJobsResponse,
   StorageMode,
-  TryOnRenderRecord,
+  TryOnSceneMode,
+  TryOnViewMode,
   WardrobeCatalog,
   WeatherInfo,
 } from '../types';
@@ -15,9 +19,6 @@ const IDB_NAME = 'atelier_wardrobe_local_v1';
 const IDB_STORE_IMAGES = 'images';
 const LOCAL_CATALOG_KEY = 'atelier_local_catalog_v1';
 const AI_SETTINGS_KEY = 'atelier_ai_settings_v1';
-const GEMINI_SETTINGS_KEY = 'atelier_gemini_settings_v1';
-const TRYON_HISTORY_KEY = 'atelier_tryon_history_v1';
-const SELF_AVATAR_IDB_KEY = '__atelier_self_avatar_v1__';
 
 const blobUrlCache = new Map<string, string>();
 
@@ -38,6 +39,9 @@ export function createEmptyCatalog(): WardrobeCatalog {
       lon: 121.4737,
       theme: 'light',
       bodyShape: 'standard',
+      modelGender: 'male',
+      modelHeightCm: 175,
+      modelWeightKg: 68,
     },
   };
 }
@@ -344,6 +348,13 @@ export async function exportFullBackup(
       images[imgId] = await blobToDataUrl(blob);
     }
   }
+  const avatarId = catalog.preferences.avatarImageId;
+  if (avatarId && !images[avatarId]) {
+    const blob = await fetchImageAsBlob(mode, avatarId);
+    if (blob) {
+      images[avatarId] = await blobToDataUrl(blob);
+    }
+  }
   return JSON.stringify(
     {
       format: 'atelier-wardrobe-backup-v2',
@@ -384,6 +395,13 @@ export async function importFullBackup(
           tryOnImageId: o.tryOnImageId ? idMap.get(o.tryOnImageId) || o.tryOnImageId : undefined,
         }))
       : [],
+    preferences: {
+      ...(parsed.catalog.preferences || {}),
+      avatarImageId: parsed.catalog.preferences?.avatarImageId
+        ? idMap.get(parsed.catalog.preferences.avatarImageId) ||
+          parsed.catalog.preferences.avatarImageId
+        : undefined,
+    },
   });
   return saveCatalog(mode, migratedCatalog);
 }
@@ -455,88 +473,63 @@ export function saveAiSettings(settings: AiSettings): void {
   localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(settings));
 }
 
-export const DEFAULT_GEMINI_SETTINGS: GeminiSettings = {
-  enabled: false,
-  apiKey: '',
-  baseUrl: 'https://generativelanguage.googleapis.com',
-  imageModel: 'gemini-2.5-flash-image',
-  textModel: 'gemini-2.5-flash',
-  gender: 'male',
-  heightCm: 175,
-  weightKg: 68,
-};
-
-export function loadGeminiSettings(): GeminiSettings {
-  try {
-    const raw = localStorage.getItem(GEMINI_SETTINGS_KEY);
-    if (raw) {
-      return { ...DEFAULT_GEMINI_SETTINGS, ...JSON.parse(raw) };
-    }
-  } catch {
-    // ignore
-  }
-  return { ...DEFAULT_GEMINI_SETTINGS };
+export async function fetchRenderJobs(): Promise<RenderJobsResponse> {
+  const res = await fetch('/api/tryon/jobs', { credentials: 'include' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || '拉取云端画图队列失败');
+  return {
+    ok: true,
+    jobs: Array.isArray(data.jobs) ? data.jobs : [],
+    bridgeConfigured: Boolean(data.bridgeConfigured),
+    bridgeOnline: Boolean(data.bridgeOnline),
+    lastSeenAt: typeof data.lastSeenAt === 'string' ? data.lastSeenAt : null,
+  };
 }
 
-export function saveGeminiSettings(settings: GeminiSettings): void {
-  localStorage.setItem(GEMINI_SETTINGS_KEY, JSON.stringify(settings));
+export interface EnqueueRenderJobInput {
+  kind: RenderJobKind;
+  outfitId?: string;
+  outfitName?: string;
+  slots?: OutfitSlots;
+  viewMode?: TryOnViewMode;
+  scene?: TryOnSceneMode;
+  customNote?: string;
+  garmentId?: string;
+  garmentName?: string;
+  garmentSide?: 'front' | 'back';
 }
 
-/** 本机私密存储用户全身参考照（仅存本机浏览器 IndexedDB，绝不上云） */
-export async function saveSelfAvatarBlob(blob: Blob): Promise<string> {
-  await idbPutBlob(SELF_AVATAR_IDB_KEY, blob);
-  const old = blobUrlCache.get(SELF_AVATAR_IDB_KEY);
-  if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
-  const url = URL.createObjectURL(blob);
-  blobUrlCache.set(SELF_AVATAR_IDB_KEY, url);
-  return url;
+export async function enqueueRenderJob(
+  input: EnqueueRenderJobInput
+): Promise<{ job: CloudRenderJob; deduplicated?: boolean }> {
+  const res = await fetch('/api/tryon/jobs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(input),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || '派发画图任务失败');
+  return { job: data.job, deduplicated: Boolean(data.deduplicated) };
 }
 
-export async function loadSelfAvatarBlob(): Promise<Blob | null> {
-  return idbGetBlob(SELF_AVATAR_IDB_KEY).catch(() => null);
+export async function cancelRenderJob(jobId: string): Promise<void> {
+  const res = await fetch(`/api/tryon/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || '取消任务失败');
 }
 
-export async function loadSelfAvatarUrl(): Promise<string | null> {
-  const cached = blobUrlCache.get(SELF_AVATAR_IDB_KEY);
-  if (cached) return cached;
-  const blob = await loadSelfAvatarBlob();
-  if (!blob) return null;
-  const url = URL.createObjectURL(blob);
-  blobUrlCache.set(SELF_AVATAR_IDB_KEY, url);
-  return url;
-}
-
-export async function deleteSelfAvatarBlob(): Promise<void> {
-  const old = blobUrlCache.get(SELF_AVATAR_IDB_KEY);
-  if (old && old.startsWith('blob:')) {
-    URL.revokeObjectURL(old);
-    blobUrlCache.delete(SELF_AVATAR_IDB_KEY);
-  }
-  await idbDeleteBlob(SELF_AVATAR_IDB_KEY).catch(() => {});
-}
-
-export function loadTryOnHistory(): TryOnRenderRecord[] {
-  try {
-    const raw = localStorage.getItem(TRYON_HISTORY_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveTryOnHistory(list: TryOnRenderRecord[]): void {
-  try {
-    localStorage.setItem(TRYON_HISTORY_KEY, JSON.stringify(list.slice(0, 8)));
-  } catch {
-    // localStorage 满时保留最近 3 张
-    try {
-      localStorage.setItem(TRYON_HISTORY_KEY, JSON.stringify(list.slice(0, 3)));
-    } catch {
-      // ignore
-    }
-  }
+export async function generateBridgeToken(): Promise<{ token: string; createdAt: string }> {
+  const res = await fetch('/api/tryon/bridge-token', {
+    method: 'POST',
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || '生成桥接令牌失败');
+  return { token: data.token, createdAt: data.createdAt };
 }
 
 export function calcStorageBytes(catalog: WardrobeCatalog): number {
@@ -547,5 +540,6 @@ export function calcStorageBytes(catalog: WardrobeCatalog): number {
   for (const outfit of catalog.outfits) {
     total += outfit.tryOnImageSize || 0;
   }
+  total += catalog.preferences.avatarSize || 0;
   return total;
 }

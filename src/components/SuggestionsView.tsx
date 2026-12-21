@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CloudSun,
   Download,
+  Laptop,
   Loader2,
   MapPin,
   Maximize2,
@@ -15,18 +16,19 @@ import {
 } from 'lucide-react';
 import type {
   AiSettings,
+  CloudRenderJob,
   GarmentItem,
-  GeminiSettings,
   OutfitRecord,
   OutfitSlots,
   OutfitSuggestion,
   StorageMode,
+  TryOnSceneMode,
+  TryOnViewMode,
   WearLogEntry,
   WeatherInfo,
 } from '../types';
 import { OCCASION_OPTIONS } from '../data/taxonomy';
 import { generateAiStylistSuggestions, generateSmartSuggestions } from '../lib/recommender';
-import { geminiStylistSuggestions } from '../lib/gemini';
 import { GarmentImage } from './GarmentImage';
 import { AnimatedNumber, SpotlightCard } from './MotionPrimitives';
 import { resolveImageUrl } from '../lib/storage';
@@ -38,9 +40,15 @@ interface SuggestionsViewProps {
   wearLogs: WearLogEntry[];
   weather: WeatherInfo | null;
   aiSettings: AiSettings;
-  geminiSettings: GeminiSettings;
+  renderJobs: CloudRenderJob[];
   onRefreshWeather: () => void;
   onApplySlotsToStudio: (slots: OutfitSlots, outfit?: OutfitRecord) => void;
+  onDispatchOutfitTryOn: (opts: {
+    slots: OutfitSlots;
+    outfit?: OutfitRecord;
+    viewMode?: TryOnViewMode;
+    scene?: TryOnSceneMode;
+  }) => Promise<void>;
   onDeleteOutfit: (id: string) => void;
   onDeleteWearLog: (id: string) => void;
   onOpenSettings: () => void;
@@ -53,9 +61,10 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   wearLogs,
   weather,
   aiSettings,
-  geminiSettings,
+  renderJobs,
   onRefreshWeather,
   onApplySlotsToStudio,
+  onDispatchOutfitTryOn,
   onDeleteOutfit,
   onDeleteWearLog,
   onOpenSettings,
@@ -66,6 +75,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [lightboxImgUrl, setLightboxImgUrl] = useState<string | null>(null);
+  const [dispatchingOutfitId, setDispatchingOutfitId] = useState<string | null>(null);
 
   const openCloudTryOnLightbox = async (imageId: string) => {
     const url = await resolveImageUrl(mode, imageId);
@@ -90,22 +100,33 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
 
   const displaySuggestions = aiSuggestions.length > 0 ? aiSuggestions : ruleSuggestions;
 
-  const useGemini = Boolean(geminiSettings.enabled && geminiSettings.apiKey.trim());
-  const hasAnyAi = useGemini || Boolean(aiSettings.enabled && aiSettings.apiKey.trim());
+  const hasTextAi = Boolean(aiSettings.enabled && aiSettings.apiKey.trim());
 
   const handleAskAi = async () => {
     setAiError(null);
     setAiLoading(true);
     try {
       const prompt = aiPrompt.trim() || `今天打算${occasion}，请帮我搭配好看且合温度的衣服`;
-      const res = useGemini
-        ? await geminiStylistSuggestions(mode, geminiSettings, items, weather, prompt)
-        : await generateAiStylistSuggestions(aiSettings, items, weather, prompt);
+      const res = await generateAiStylistSuggestions(aiSettings, items, weather, prompt);
       setAiSuggestions(res);
     } catch (e) {
       setAiError(e instanceof Error ? e.message : 'AI 造型师调用失败');
     } finally {
       setAiLoading(false);
+    }
+  };
+
+  const handleDispatchLookbook = async (outfit: OutfitRecord) => {
+    setDispatchingOutfitId(outfit.id);
+    try {
+      await onDispatchOutfitTryOn({
+        slots: outfit.slots,
+        outfit,
+        viewMode: 'front',
+        scene: 'editorial_warm',
+      });
+    } finally {
+      setDispatchingOutfitId(null);
     }
   };
 
@@ -173,21 +194,19 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
             <Sparkles size={16} />
             <strong>AI 私人造型师</strong>
             <span className="muted-xs">
-              {useGemini
-                ? `已接入 Google Gemini (${geminiSettings.textModel})`
-                : aiSettings.enabled
-                  ? `已接入 ${aiSettings.model}（按需调用你自己的 API）`
-                  : '当前使用免费内置色彩+温感引擎；可在设置接入 Google Gemini 或 DeepSeek / 通义千问'}
+              {hasTextAi
+                ? `已接入 ${aiSettings.model}（按需调用你自己的文本接口）`
+                : '当前使用免费内置色彩 + 温感引擎；也可在设置选填 DeepSeek / 通义千问'}
             </span>
           </div>
-          {!hasAnyAi && (
+          {!hasTextAi && (
             <button type="button" className="btn btn-sm" onClick={onOpenSettings}>
-              配置 Google / AI 接口
+              设置 / 电脑桥接
             </button>
           )}
         </div>
 
-        {hasAnyAi && (
+        {hasTextAi && (
           <div className="ai-input-row">
             <input
               type="text"
@@ -336,7 +355,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
         </div>
         {outfits.length === 0 ? (
           <div className="empty-card">
-            <p>在「3D 试衣与穿搭」中搭好满意的造型后点击「保存穿搭」，这里会沉淀你的专属 Lookbook。</p>
+            <p>在「3D 试衣与穿搭」中搭好满意的造型后点击「保存穿搭」，这里会沉淀你的专属 Lookbook，并可一键派给电脑 Antigravity 画真实试穿大片。</p>
           </div>
         ) : (
           <div className="suggestion-grid">
@@ -344,6 +363,14 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
               const slotItems = Object.values(outfit.slots)
                 .map((id) => (id ? itemsById.get(id) : undefined))
                 .filter((x): x is GarmentItem => Boolean(x));
+              const activeJob = renderJobs.find(
+                (j) =>
+                  j.kind === 'outfit_tryon' &&
+                  j.outfitId === outfit.id &&
+                  (j.status === 'pending' || j.status === 'running')
+              );
+              const isBusy = Boolean(activeJob) || dispatchingOutfitId === outfit.id;
+
               return (
                 <div key={outfit.id} className="suggestion-card">
                   <div className="sug-head">
@@ -351,12 +378,17 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                       <h4>{outfit.name}</h4>
                       <div className="tag-wrap mt-4">
                         <span className="tiny-badge">{outfit.occasion}</span>
-                        {outfit.tryOnImageId && (
+                        {activeJob ? (
+                          <span className="tiny-badge badge-job-active">
+                            <Loader2 size={10} className="spin" style={{ display: 'inline', marginRight: 3 }} />
+                            {activeJob.status === 'running' ? '电脑绘制中' : '排队画试穿'}
+                          </span>
+                        ) : outfit.tryOnImageId ? (
                           <span className="tiny-badge badge-cloud-tryon">
                             <Sparkles size={10} style={{ display: 'inline', marginRight: 2 }} />
                             云端 AI 试穿大片
                           </span>
-                        )}
+                        ) : null}
                       </div>
                     </div>
                     <button
@@ -412,13 +444,34 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     ))}
                   </div>
                   {outfit.note && <p className="sug-reason">{outfit.note}</p>}
-                  <button
-                    type="button"
-                    className="btn btn-block"
-                    onClick={() => onApplySlotsToStudio(outfit.slots, outfit)}
-                  >
-                    <Box size={15} /> 载入 3D 台 / 画布
-                  </button>
+                  <div className="lookbook-action-row">
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => onApplySlotsToStudio(outfit.slots, outfit)}
+                    >
+                      <Box size={14} /> 上 3D 台
+                    </button>
+                    {mode === 'cloud' && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${outfit.tryOnImageId ? '' : 'btn-primary btn-shimmer'}`}
+                        disabled={isBusy}
+                        onClick={() => handleDispatchLookbook(outfit)}
+                      >
+                        {isBusy ? <Loader2 size={14} className="spin" /> : <Laptop size={14} />}
+                        <span>
+                          {activeJob
+                            ? activeJob.status === 'running'
+                              ? '绘制中…'
+                              : '排队中…'
+                            : outfit.tryOnImageId
+                              ? '重画试穿'
+                              : '派电脑画试穿'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -431,7 +484,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
           <button
             type="button"
             className="icon-btn ai-lightbox-close"
-            onClick={() => setLightboxImgUrl(null)}
+            onClick={() => setLightboxUrlNullSafe(setLightboxImgUrl)}
           >
             <X size={20} />
           </button>
@@ -445,3 +498,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
     </div>
   );
 };
+
+function setLightboxUrlNullSafe(setter: React.Dispatch<React.SetStateAction<string | null>>) {
+  setter(null);
+}

@@ -63,9 +63,9 @@
   - 正面必填、背面选填；支持四季、适温区间、厚薄、材质、尺码、单价、数量与收纳位置；内置私密衣物保护开关（默认隐藏且不参与日常穿搭推荐）。
 - **官方品牌矢量图库与自由删减**
   - 内置 53 个分档品牌与 48 个自托管矢量 SVG 徽标，支持明暗主题自动反色；可在录入选择器与品牌图鉴墙一键删除/精简不买的品牌，并随时单个或全部恢复。
-- **3D 旋转试衣台 + 2D 杂志拼贴 + Google Gemini AI 真实试穿**
+- **3D 旋转试衣台 + 2D 杂志拼贴 + 电脑 Antigravity 云端自动画图桥接（免 API Key）**
   - Three.js 360° 拖拽旋转 7 部位叠穿人台（含袜子、围巾/帽饰、包配自动落位），转到背面自动展示真实背面抠图；支持逐层弹簧入场、双指缩放、实时版型微调（`fitAdjust`）及 `1080×1440` Lookbook 海报导出。
-  - **已完整适配 Google Gemini 原生图像生成 API**（如 `gemini-2.5-flash-image` / `gemini-3.1-flash-image-preview` / `gemini-3-pro-image-preview`）：填入你自己的 Gemini API Key（仅存本机浏览器，经 Worker 安全透明转发不落盘）即可解锁**真实布料贴合全身试穿**（支持正面大片 / 正背双视角 / 棚拍三视图 + 本机私密本人全身底照）、**单件杂乱实拍一键「Gemini 棚拍洗图」**与视觉自动识图。
+  - **零 API Key 自动真实试穿 & 棚拍洗图**：保存穿搭或查看 Lookbook 时一键派单至云端 KV 任务队列；电脑端运行的轻量 Antigravity Sidecar 守护进程（`scripts/antigravity-bridge.mjs` + `scripts/tryon-job-cli.mjs`）每 15 秒低功耗拉单（空闲 0 KV 写），自动调用本机 Antigravity 生成**真实布料贴合试穿大片**（支持正面/正背双视/三视图、4 种影棚/街拍场景及可选私人云端本人照）与**单件实拍棚拍白底洗图**，压缩为高清 WebP 自动回传云端 KV，一次生成跨设备永久零算力秒看；电脑离线时自动排队、上线自动补画。
 - **全衣物资产管家**
   - 收纳位置盘点地图、洗衣篮一键洗净回柜、智能出差/旅行打包清单（装箱打勾进度）、一键按季批量换季封存/启封、吃灰单品提醒与单次穿着成本（CPW）排行。
 - **随意穿搭 + 天气/AI 推荐**
@@ -109,6 +109,14 @@ npm run dev
    npm run deploy
    ```
    部署完成后打开你的 `*.workers.dev` 网址，首次访问设置自己的私人访问口令即可开始跨设备同步。
+
+### 3. 可选：启用本机 Antigravity 自动画图桥接（免 API Key）
+
+1. 在部署完成后的目录运行一次性初始化脚本（自动向远程 KV `sys:bridge` 写入令牌哈希，并在本机生成未入库的 `bridge.config.json`）：
+   ```bash
+   node scripts/setup-bridge.mjs --api-base https://your-worker.workers.dev
+   ```
+2. 将 `scripts/antigravity-bridge.mjs` 配置为本机 Antigravity Sidecar 常驻进程（或在终端用 `node scripts/antigravity-bridge.mjs --once` 测试连通性），在网页端点击「保存并派电脑画试穿」或「派电脑洗棚拍图」即可自动接单回图。
 
 ## 公开仓库安全自检
 

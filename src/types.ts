@@ -140,6 +140,13 @@ export interface UserPreferences {
   lon: number;
   theme: 'light' | 'dark';
   bodyShape: BodyShapeKey;
+  /** 可选云端存储的本人全身参考照（供电脑 Antigravity 试穿换衣参考） */
+  avatarImageId?: string;
+  avatarSize?: number;
+  /** 未传本人参考照时的默认模特体型参数 */
+  modelGender?: 'male' | 'female' | 'neutral';
+  modelHeightCm?: number;
+  modelWeightKg?: number;
 }
 
 export interface WardrobeCatalog {
@@ -180,27 +187,39 @@ export interface AiSettings {
 export type TryOnViewMode = 'front' | 'front_back' | 'three_view';
 export type TryOnSceneMode = 'studio_white' | 'editorial_warm' | 'street_natural' | 'business_window';
 
-/** Google Gemini API 原生多模态配置（仅存本机浏览器 localStorage，不上传 KV 或源码） */
-export interface GeminiSettings {
-  enabled: boolean;
-  apiKey: string;
-  baseUrl: string;
-  imageModel: string;
-  textModel: string;
-  gender: 'male' | 'female' | 'neutral';
-  heightCm?: number;
-  weightKg?: number;
+export type RenderJobKind = 'outfit_tryon' | 'garment_wash';
+export type RenderJobStatus = 'pending' | 'running' | 'done' | 'failed';
+
+/** 云端 Antigravity 自动画图任务（存入 KV sys:tryon_queue） */
+export interface CloudRenderJob {
+  id: string;
+  kind: RenderJobKind;
+  status: RenderJobStatus;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  completedAt?: string;
+  error?: string;
+  resultImageId?: string;
+  /** 整套试穿任务参数 */
+  outfitId?: string;
+  outfitName?: string;
+  slots?: OutfitSlots;
+  viewMode?: TryOnViewMode;
+  scene?: TryOnSceneMode;
+  customNote?: string;
+  /** 单件棚拍洗图任务参数 */
+  garmentId?: string;
+  garmentName?: string;
+  garmentSide?: 'front' | 'back';
 }
 
-export interface TryOnRenderRecord {
-  id: string;
-  imageDataUrl: string;
-  viewMode: TryOnViewMode;
-  scene: TryOnSceneMode;
-  modelUsed: string;
-  itemNames: string[];
-  caption?: string;
-  createdAt: string;
+export interface RenderJobsResponse {
+  ok: boolean;
+  jobs: CloudRenderJob[];
+  bridgeConfigured: boolean;
+  bridgeOnline: boolean;
+  lastSeenAt: string | null;
 }
 
 export interface OutfitSuggestion {
