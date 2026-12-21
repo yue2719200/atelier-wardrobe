@@ -50,6 +50,12 @@ import {
   uploadGarmentImage,
 } from './lib/storage';
 import { createDemoGarmentItems } from './lib/demoSamples';
+import {
+  computeSlotsSignature,
+  getAllSelectedItemIds,
+  getUpperLayers,
+  withUpperLayers,
+} from './lib/layering';
 import { AuthGate } from './components/AuthGate';
 import { ClosetView } from './components/ClosetView';
 import { buildDefaultPlacements, StylingStudio } from './components/StylingStudio';
@@ -428,10 +434,12 @@ export const App: React.FC = () => {
     if (!window.confirm(`确认从衣橱中删除「${item.name}」？`)) return;
     const nextItems = catalog.items.filter((x) => x.id !== item.id);
     const cleanSlots: OutfitSlots = { ...slots };
-    (Object.keys(cleanSlots) as (keyof OutfitSlots)[]).forEach((k) => {
-      if (cleanSlots[k] === item.id) delete cleanSlots[k];
+    const cleanUpper = getUpperLayers(cleanSlots).filter((id) => id !== item.id);
+    const updatedSlots = withUpperLayers(cleanSlots, cleanUpper);
+    (['bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc', 'innerwear'] as const).forEach((k) => {
+      if (updatedSlots[k] === item.id) delete updatedSlots[k];
     });
-    setSlots(cleanSlots);
+    setSlots(updatedSlots);
     setPlacements((prev) => prev.filter((p) => p.itemId !== item.id));
     await persistCatalog({ ...catalog, items: nextItems }, `已删除「${item.name}」`);
     deleteGarmentImage(mode, item.frontImageId);
@@ -439,12 +447,20 @@ export const App: React.FC = () => {
   };
 
   const handleTryOn3D = (item: GarmentItem) => {
-    const slotKey = item.category as keyof OutfitSlots;
-    const nextSlots: OutfitSlots = { ...slots, [slotKey]: item.id };
+    let nextSlots: OutfitSlots;
+    if (item.category === 'top' || item.category === 'outerwear') {
+      const prevUpper = getUpperLayers(slots);
+      const nextUpper = prevUpper.includes(item.id) ? prevUpper : [...prevUpper, item.id];
+      const byId = new Map(catalog.items.map((x) => [x.id, x]));
+      nextSlots = withUpperLayers(slots, nextUpper, byId);
+    } else {
+      const slotKey = item.category as Exclude<keyof OutfitSlots, 'upperLayers'>;
+      nextSlots = { ...slots, [slotKey]: item.id };
+    }
     setSlots(nextSlots);
     setPlacements(buildDefaultPlacements(nextSlots));
     setActiveTab('studio');
-    showToast(`已将「${item.subCategory}」穿上 3D 试衣台`);
+    showToast(`已将「${item.subCategory}」叠穿上 3D 试衣台`);
   };
 
   const handleSeedDemo = async () => {
@@ -502,10 +518,7 @@ export const App: React.FC = () => {
   ) => {
     if (!mode) return;
     const up = await uploadGarmentImage(mode, blob);
-    const sigOf = (s: OutfitSlots) =>
-      (['outerwear', 'midlayer', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
-        .map((k) => `${k}:${s[k] || ''}`)
-        .join('|');
+    const sigOf = (s: OutfitSlots) => computeSlotsSignature(s);
     const targetSig = sigOf(targetSlots);
     const existing = catalog.outfits.find((o) => sigOf(o.slots) === targetSig);
 
@@ -531,7 +544,7 @@ export const App: React.FC = () => {
       return;
     }
 
-    const slotItems = Object.values(targetSlots)
+    const slotItems = getAllSelectedItemIds(targetSlots)
       .map((id) => catalog.items.find((i) => i.id === id))
       .filter((x): x is GarmentItem => Boolean(x));
     const seasonSet = new Set(slotItems.flatMap((i) => i.seasons));
@@ -646,16 +659,13 @@ export const App: React.FC = () => {
       showToast('请先切换到 Cloudflare 云同步模式再派单给电脑');
       return;
     }
-    const sigOf = (s: OutfitSlots) =>
-      (['outerwear', 'midlayer', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
-        .map((k) => `${k}:${s[k] || ''}`)
-        .join('|');
+    const sigOf = (s: OutfitSlots) => computeSlotsSignature(s);
     const targetSig = sigOf(opts.slots);
     let targetOutfit =
       opts.outfit || catalog.outfits.find((o) => sigOf(o.slots) === targetSig) || null;
 
     if (!targetOutfit) {
-      const slotItems = Object.values(opts.slots)
+      const slotItems = getAllSelectedItemIds(opts.slots)
         .map((id) => catalog.items.find((i) => i.id === id))
         .filter((x): x is GarmentItem => Boolean(x));
       if (slotItems.length === 0) {

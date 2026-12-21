@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { BodyShapeKey, GarmentItem, OutfitSlots, StorageMode, WeatherInfo } from '../types';
 import { resolveImageUrl } from '../lib/storage';
+import { getUpperLayers } from '../lib/layering';
 import { exportLookbookPoster } from '../lib/posterExport';
 import { SPRING_SNAPPY } from './MotionPrimitives';
 
@@ -45,7 +46,9 @@ interface SlotLayoutConfig {
 
 interface AnimatedGarmentEntry {
   itemId: string;
-  slot: keyof OutfitSlots;
+  slot: string;
+  layerIndex?: number;
+  layerTotal?: number;
   holder: THREE.Group;
   frontMat: THREE.MeshBasicMaterial;
   baseX: number;
@@ -54,7 +57,9 @@ interface AnimatedGarmentEntry {
   startTime: number;
 }
 
-const BASE_SLOT_LAYOUTS: Record<keyof OutfitSlots, SlotLayoutConfig> = {
+type RenderSlotKey = Exclude<keyof OutfitSlots, 'upperLayers'>;
+
+const BASE_SLOT_LAYOUTS: Record<RenderSlotKey, SlotLayoutConfig> = {
   outerwear: {
     y: 0.34,
     x: 0,
@@ -147,8 +152,29 @@ const BASE_SLOT_LAYOUTS: Record<keyof OutfitSlots, SlotLayoutConfig> = {
   },
 };
 
-function resolveSlotLayout(slot: keyof OutfitSlots, item: GarmentItem): SlotLayoutConfig {
-  const base = BASE_SLOT_LAYOUTS[slot];
+function resolveSlotLayout(
+  slot: string,
+  item: GarmentItem,
+  layerIndex?: number,
+  layerTotal?: number
+): SlotLayoutConfig {
+  if (slot === 'upper_layer') {
+    const idx = layerIndex ?? 0;
+    const tot = Math.max(1, layerTotal ?? 1);
+    const ratio = tot === 1 ? (item.category === 'outerwear' ? 1 : 0.35) : idx / (tot - 1);
+    const z = 0.18 + idx * 0.046;
+    return {
+      y: 0.37 - ratio * 0.03,
+      x: 0,
+      zFront: z,
+      zBack: -z,
+      maxWidth: 0.8 + ratio * 0.17,
+      maxHeight: 0.74 + ratio * 0.18,
+      curveArc: 0.31 + ratio * 0.04,
+      renderOrder: 4 + idx,
+    };
+  }
+  const base = BASE_SLOT_LAYOUTS[slot as RenderSlotKey] || BASE_SLOT_LAYOUTS.top;
   const label = `${item.subCategory} ${item.name}`;
 
   if (slot === 'scarf_hat') {
@@ -388,24 +414,45 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
   const liveFitOverrideRef = useRef<Map<string, { yOffset: number; scale: number }>>(new Map());
 
   const activeItems = useMemo(() => {
-    const keys: (keyof OutfitSlots)[] = [
-      'socks',
-      'shoes',
-      'bottom',
-      'top',
-      'midlayer',
-      'outerwear',
-      'scarf_hat',
-      'bag_acc',
-    ];
-    return keys
-      .map((k) => ({ slot: k, item: slots[k] ? itemsById.get(slots[k]!) : undefined }))
-      .filter((x): x is { slot: keyof OutfitSlots; item: GarmentItem } => Boolean(x.item));
+    const list: {
+      slot: string;
+      item: GarmentItem;
+      layerIndex?: number;
+      layerTotal?: number;
+    }[] = [];
+
+    const lowerFirst: RenderSlotKey[] = ['socks', 'shoes', 'bottom'];
+    for (const k of lowerFirst) {
+      const id = slots[k];
+      const item = typeof id === 'string' ? itemsById.get(id) : undefined;
+      if (item) list.push({ slot: k, item });
+    }
+
+    const upperIds = getUpperLayers(slots);
+    const validUpper = upperIds
+      .map((id) => itemsById.get(id))
+      .filter((x): x is GarmentItem => Boolean(x));
+    validUpper.forEach((item, idx) => {
+      list.push({
+        slot: 'upper_layer',
+        item,
+        layerIndex: idx,
+        layerTotal: validUpper.length,
+      });
+    });
+
+    const accAfter: RenderSlotKey[] = ['scarf_hat', 'bag_acc'];
+    for (const k of accAfter) {
+      const id = slots[k];
+      const item = typeof id === 'string' ? itemsById.get(id) : undefined;
+      if (item) list.push({ slot: k, item });
+    }
+    return list;
   }, [slots, itemsById]);
 
   const upperLayerCount = useMemo(
-    () => [slots.top, slots.midlayer, slots.outerwear].filter(Boolean).length,
-    [slots.top, slots.midlayer, slots.outerwear]
+    () => activeItems.filter((x) => x.slot === 'upper_layer').length,
+    [activeItems]
   );
 
   const missingBackItems = useMemo(
@@ -688,18 +735,12 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
         const dur = reduceMotion ? 1 : 460;
         const ov = liveFitOverrideRef.current.get(entry.itemId);
         const targetScale = ov?.scale ?? entry.baseScale;
-        const spreadX =
-          spreadOn && entry.slot === 'top'
-            ? -0.25
-            : spreadOn && entry.slot === 'outerwear'
-              ? 0.27
-              : 0;
-        const spreadY =
-          spreadOn && entry.slot === 'top'
-            ? 0.02
-            : spreadOn && entry.slot === 'midlayer'
-              ? -0.02
-              : 0;
+        const isUpper = entry.slot === 'upper_layer';
+        const lIdx = entry.layerIndex ?? 0;
+        const lTot = Math.max(1, entry.layerTotal ?? 1);
+        const normPos = lTot > 1 ? lIdx / (lTot - 1) - 0.5 : 0; // -0.5(最里) ~ +0.5(最外)
+        const spreadX = spreadOn && isUpper && lTot > 1 ? normPos * Math.min(0.76, 0.28 * lTot) : 0;
+        const spreadY = spreadOn && isUpper && lTot > 1 ? -Math.abs(normPos) * 0.03 : 0;
         const targetX = entry.baseX + spreadX;
         const targetY = entry.baseY + (ov?.yOffset ?? 0) + spreadY;
 
@@ -715,11 +756,9 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
         }
 
         const targetOpacity =
-          spreadOn && entry.slot === 'outerwear'
-            ? 0.86
-            : spreadOn && entry.slot === 'midlayer'
-              ? 0.94
-              : 1;
+          spreadOn && isUpper && lTot > 1 && lIdx > 0
+            ? Math.max(0.84, 0.96 - lIdx * 0.04)
+            : 1;
         if (Math.abs(entry.frontMat.opacity - targetOpacity) > 0.005) {
           entry.frontMat.opacity += (targetOpacity - entry.frontMat.opacity) * 0.16;
         }
@@ -818,9 +857,9 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
       const baseStart = performance.now();
 
       for (let idx = 0; idx < activeItems.length; idx++) {
-        const { slot, item } = activeItems[idx];
+        const { slot, item, layerIndex, layerTotal } = activeItems[idx];
         if (cancelled) break;
-        const cfg = resolveSlotLayout(slot, item);
+        const cfg = resolveSlotLayout(slot, item, layerIndex, layerTotal);
         const frontUrl = await resolveImageUrl(mode, item.frontImageId);
         if (!frontUrl || cancelled) continue;
 
@@ -908,6 +947,8 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
           animatedEntriesRef.current.push({
             itemId: item.id,
             slot,
+            layerIndex,
+            layerTotal,
             holder,
             frontMat,
             baseX: cfg.x,

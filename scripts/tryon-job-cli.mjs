@@ -344,20 +344,23 @@ window.__run = async () => {
 
 function expandLayeringDirectives(customNote = '', items = []) {
   const notes = [];
-  const hasTop = items.some((x) => x.slot === 'top');
-  const hasMid = items.some((x) => x.slot === 'midlayer');
-  const hasOuter = items.some((x) => x.slot === 'outerwear');
-  const upperCount = [hasTop, hasMid, hasOuter].filter(Boolean).length;
+  const upperLayers = items.filter(
+    (x) => x.slot === 'upper_layer' || x.slot === 'top' || x.slot === 'midlayer' || x.slot === 'outerwear'
+  );
 
-  if (upperCount >= 2) {
+  if (upperLayers.length >= 2) {
+    const chain = upperLayers
+      .map((entry, idx) => {
+        const num = entry.layerIndex || idx + 1;
+        const pos =
+          idx === 0 ? 'INNERMOST' : idx === upperLayers.length - 1 ? 'OUTERMOST' : `MIDDLE LAYER ${num}`;
+        return `Layer ${num} (${pos}): ${entry.item.colorName || ''} ${entry.item.subCategory || entry.item.name}`;
+      })
+      .join('  -->  worn UNDER  -->  ');
     notes.push(
-      `MULTI-LAYER STYLING (${upperCount} upper layers from innermost to outermost: ${[
-        hasTop ? 'Layer 1 base top' : '',
-        hasMid ? 'Layer 2 midlayer' : '',
-        hasOuter ? 'Layer 3 outer jacket/coat' : '',
-      ]
-        .filter(Boolean)
-        .join(' -> ')}): clearly show three-dimensional layering depth, collar stacking, lapel shadows, natural overlapping fabric thickness, and clean hem stepping so every worn layer is distinctly visible rather than hidden.`
+      `STRICT MULTI-LAYER ORDER (${upperLayers.length} upper layers from innermost to outermost): ${chain}. ` +
+        `YOU MUST STRICTLY OBEY THIS EXACT INSIDE-TO-OUTSIDE LAYERING ORDER (never swap inner and outer garments). ` +
+        `Show crisp three-dimensional layering depth: inner collar/placket/cuffs/hem peeking naturally from beneath outer layer(s) with authentic fabric thickness and soft cast shadows between overlapping layers.`
     );
   }
 
@@ -394,9 +397,9 @@ function buildSuggestedPrompt(payload, downloadedFiles) {
     const srcPath = downloadedFiles.source || '';
     return [
       `Transform the garment shown in reference image (${srcPath}) into an ultra-clean, high-fashion luxury e-commerce studio product photograph (${sideLabel}).`,
-      `Garment details: ${garment.colorName || ''} ${garment.brand || ''} ${garment.subCategory || ''} (${garment.name || ''})${garment.material ? `, material: ${garment.material}` : ''}.`,
+      `Garment details: ${garment.colorName || ''} ${garment.brand || ''} ${garment.subCategory || ''} (${garment.name || ''})${garment.material ? `, material: ${garment.material}` : ''}${garment.note ? `, fit & cut note: ${garment.note}` : ''}.`,
       `CRITICAL RULES:`,
-      `1. Faithfully preserve the exact color, fabric texture, pattern, stitching, buttons/zippers, pockets, silhouette, and brand logo from the reference photo.`,
+      `1. Faithfully preserve the exact color, fabric texture, pattern, stitching, buttons/zippers, pockets, silhouette, and brand logo from the reference photo. If the reference is only a partial/cropped detail shot, seamlessly reconstruct the complete full-length garment matching the stated silhouette/cut note and exact fabric texture.`,
       `2. Render as a crisp 3D ghost-mannequin / invisible-mannequin studio garment photo with natural structured drape, centered in frame with 10% clean margin.`,
       `3. Pure solid #FFFFFF white background, completely free of hangers, mannequins, human hands, shadows clutter, floors, text, or watermarks.`,
       `4. Aspect ratio 3:4 portrait, editorial studio softbox lighting.`,
@@ -436,11 +439,26 @@ function buildSuggestedPrompt(payload, downloadedFiles) {
     bag_acc: 'Bag / Accessory',
   };
 
-  const itemLines = items.map(({ slot, item }, i) => {
+  const itemLines = items.map((entry, i) => {
+    const { slot, item, layerIndex, layerTotal } = entry;
     const fPath = downloadedFiles.items?.[i]?.front || '';
     const bPath = downloadedFiles.items?.[i]?.back || '';
-    const role = slotRoleLabel[slot] || slot;
-    return `- [${role}] ${item.colorName} ${item.brand !== '未填品牌' ? item.brand + ' ' : ''}${item.subCategory} (${item.name})${item.material ? `, ${item.material}` : ''}. Front ref: ${fPath}${bPath ? ` | Back ref: ${bPath}` : ''}`;
+    let role = slotRoleLabel[slot] || slot;
+    if (slot === 'upper_layer') {
+      const n = layerIndex || i + 1;
+      const tot = layerTotal || 1;
+      if (tot === 1) role = 'Upper Garment';
+      else if (n === 1) role = `Upper Layer 1/${tot} (INNERMOST base layer worn closest to body)`;
+      else if (n === tot) role = `Upper Layer ${n}/${tot} (OUTERMOST layer worn over Layer ${n - 1})`;
+      else role = `Upper Layer ${n}/${tot} (MIDLAYER worn over Layer ${n - 1}, under Layer ${n + 1})`;
+    }
+    const extra = [
+      item.material ? `material: ${item.material}` : '',
+      item.note ? `fit/style note: ${item.note}` : '',
+    ]
+      .filter(Boolean)
+      .join(', ');
+    return `- [${role}] ${item.colorName} ${item.brand !== '未填品牌' ? item.brand + ' ' : ''}${item.subCategory} (${item.name})${extra ? ` (${extra})` : ''}. Front ref: ${fPath}${bPath ? ` | Back ref: ${bPath}` : ''}`;
   });
 
   const modelDesc = downloadedFiles.avatar
@@ -502,12 +520,13 @@ async function cmdPull(cfg, jobId) {
     }
     const items = Array.isArray(payload.items) ? payload.items : [];
     for (let i = 0; i < items.length; i++) {
-      const { slot, item } = items[i];
-      const front = await downloadImg(item.frontImageId, `item_${i}_${slot}_front`);
+      const { slot, item, layerIndex } = items[i];
+      const tag = slot === 'upper_layer' ? `layer${layerIndex || i + 1}` : slot;
+      const front = await downloadImg(item.frontImageId, `item_${i}_${tag}_front`);
       const back = item.backImageId
-        ? await downloadImg(item.backImageId, `item_${i}_${slot}_back`)
+        ? await downloadImg(item.backImageId, `item_${i}_${tag}_back`)
         : null;
-      downloadedFiles.items.push({ slot, name: item.name, brand: item.brand, front, back });
+      downloadedFiles.items.push({ slot: tag, name: item.name, brand: item.brand, front, back });
     }
   } else if (payload.job.kind === 'garment_wash' && payload.garment) {
     const imgId =

@@ -32,6 +32,7 @@ import { generateAiStylistSuggestions, generateSmartSuggestions } from '../lib/r
 import { GarmentImage } from './GarmentImage';
 import { AnimatedNumber, SpotlightCard } from './MotionPrimitives';
 import { resolveImageUrl } from '../lib/storage';
+import { getAllSelectedItemIds } from '../lib/layering';
 
 interface SuggestionsViewProps {
   mode: StorageMode;
@@ -250,8 +251,8 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
         ) : (
           <div className="suggestion-grid">
             {displaySuggestions.map((sug) => {
-              const slotItems = Object.values(sug.slots)
-                .map((id) => (id ? itemsById.get(id) : undefined))
+              const slotItems = getAllSelectedItemIds(sug.slots)
+                .map((id) => itemsById.get(id))
                 .filter((x): x is GarmentItem => Boolean(x));
               return (
                 <div key={sug.id} className="suggestion-card">
@@ -362,8 +363,8 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
         ) : (
           <div className="suggestion-grid">
             {outfits.map((outfit) => {
-              const slotItems = Object.values(outfit.slots)
-                .map((id) => (id ? itemsById.get(id) : undefined))
+              const slotItems = getAllSelectedItemIds(outfit.slots)
+                .map((id) => itemsById.get(id))
                 .filter((x): x is GarmentItem => Boolean(x));
               const activeJob = renderJobs.find(
                 (j) =>

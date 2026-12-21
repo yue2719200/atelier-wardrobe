@@ -82,6 +82,8 @@ export interface CanvasPlacement {
 }
 
 export interface OutfitSlots {
+  /** V1.9 自由强行叠穿有序序列（索引 0 为最里层，依次向外叠加，不限同品类） */
+  upperLayers?: string[];
   outerwear?: string;
   /** V1.8 中层叠穿槽位（衬衫 / 针织 / 卫衣 / 马甲 / 轻薄开衫） */
   midlayer?: string;

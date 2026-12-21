@@ -28,6 +28,7 @@ import type {
   UserPreferences,
 } from '../types';
 import { resolveImageUrl } from '../lib/storage';
+import { computeSlotsSignature, getUpperLayers } from '../lib/layering';
 import { GarmentImage } from './GarmentImage';
 
 interface AiTryOnStageProps {
@@ -76,17 +77,8 @@ const LAYERING_QUICK_TAGS: { label: string; text: string }[] = [
   { label: '围巾绕颈垂坠', text: '围巾自然绕颈搭在外套领口外侧' },
 ];
 
-const LAYER_BADGE: Partial<Record<keyof OutfitSlots, string>> = {
-  top: '内搭',
-  midlayer: '中层',
-  outerwear: '外套',
-};
-
 function slotsSignature(slots?: OutfitSlots): string {
-  const s = slots || {};
-  return (['outerwear', 'midlayer', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
-    .map((k) => `${k}:${s[k] || ''}`)
-    .join('|');
+  return computeSlotsSignature(slots);
 }
 
 async function compressFileToWebpBlob(inputBlob: Blob, maxDim = 1440): Promise<Blob> {
@@ -147,19 +139,36 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
   const externalImgRef = useRef<HTMLInputElement | null>(null);
 
   const activeItems = useMemo(() => {
-    const order: (keyof OutfitSlots)[] = [
-      'top',
-      'midlayer',
-      'outerwear',
+    const out: { slot: string; layerBadge?: string; item: GarmentItem }[] = [];
+    const upperIds = getUpperLayers(slots);
+    const validUpper = upperIds
+      .map((id) => itemsById.get(id))
+      .filter((x): x is GarmentItem => Boolean(x));
+    validUpper.forEach((item, idx) => {
+      const badge =
+        validUpper.length === 1
+          ? undefined
+          : idx === 0
+            ? '第1层·里'
+            : idx === validUpper.length - 1
+              ? `第${idx + 1}层·外`
+              : `第${idx + 1}层`;
+      out.push({ slot: `upper_${idx}`, layerBadge: badge, item });
+    });
+
+    const rest: ('bottom' | 'socks' | 'shoes' | 'scarf_hat' | 'bag_acc')[] = [
       'bottom',
       'socks',
       'shoes',
       'scarf_hat',
       'bag_acc',
     ];
-    return order
-      .map((k) => ({ slot: k, item: slots[k] ? itemsById.get(slots[k]!) : undefined }))
-      .filter((x): x is { slot: keyof OutfitSlots; item: GarmentItem } => Boolean(x.item));
+    for (const k of rest) {
+      const id = slots[k];
+      const item = typeof id === 'string' ? itemsById.get(id) : undefined;
+      if (item) out.push({ slot: k, item });
+    }
+    return out;
   }, [slots, itemsById]);
 
   const currentSig = useMemo(() => slotsSignature(slots), [slots]);
@@ -391,9 +400,9 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
             </p>
             {activeItems.length > 0 && (
               <div className="ai-preview-strip">
-                {activeItems.map(({ slot, item }) => (
+                {activeItems.map(({ slot, layerBadge, item }) => (
                   <div key={`${slot}-${item.id}`} className="ai-strip-chip">
-                    {LAYER_BADGE[slot] && <em className="ai-layer-tag">{LAYER_BADGE[slot]}</em>}
+                    {layerBadge && <em className="ai-layer-tag">{layerBadge}</em>}
                     <GarmentImage mode={mode} imageId={item.frontImageId} alt={item.name} />
                     <span>{item.subCategory}</span>
                   </div>
@@ -458,9 +467,9 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
                     <span>本人照</span>
                   </div>
                 )}
-                {activeItems.map(({ slot, item }) => (
+                {activeItems.map(({ slot, layerBadge, item }) => (
                   <div key={`${slot}-${item.id}`} className="ai-strip-chip">
-                    {LAYER_BADGE[slot] && <em className="ai-layer-tag">{LAYER_BADGE[slot]}</em>}
+                    {layerBadge && <em className="ai-layer-tag">{layerBadge}</em>}
                     <GarmentImage mode={mode} imageId={item.frontImageId} alt={item.name} />
                     <span>{item.subCategory}</span>
                   </div>

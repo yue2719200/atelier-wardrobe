@@ -1247,6 +1247,10 @@ button {
   padding: 7px;
   text-align: left;
   transition: 0.15s;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .picker-item:hover {
@@ -4623,4 +4627,153 @@ html[data-theme='dark'] .hero-empty-state {
   .slot-grid-8 {
     grid-template-columns: unset;
   }
+}
+
+/* ==================== V1.9 自由强行叠穿层级排序条与挑衣卡防溢出 ==================== */
+.picker-item .picker-brand-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.picker-item .picker-brand-line > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge-layer-num,
+.badge-layer-add {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.badge-layer-num {
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: var(--shadow-sm);
+}
+
+.badge-layer-add {
+  background: var(--surface);
+  color: var(--accent-deep);
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.layer-order-bar {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 13px;
+  background: var(--surface-alt);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.layer-order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.layer-order-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.layer-order-track {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.layer-order-track::-webkit-scrollbar {
+  display: none;
+}
+
+.layer-order-chip {
+  flex: 0 0 108px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.layer-chip-badge {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  white-space: nowrap;
+}
+
+.layer-chip-thumb {
+  width: 54px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.layer-chip-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.layer-chip-name {
+  width: 100%;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer-chip-ctrls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding-top: 2px;
+  border-top: 1px dashed var(--border);
+}
+
+.layer-chip-ctrls .micro-icon:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
 }

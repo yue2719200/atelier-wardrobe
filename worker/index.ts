@@ -55,7 +55,7 @@ interface RenderJob {
   resultImageId?: string;
   outfitId?: string;
   outfitName?: string;
-  slots?: Record<string, string | undefined>;
+  slots?: Record<string, string | string[] | undefined>;
   viewMode?: 'front' | 'front_back' | 'three_view';
   scene?: 'studio_white' | 'editorial_warm' | 'street_natural' | 'business_window';
   customNote?: string;
@@ -239,11 +239,33 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
-function slotsSignature(slots?: Record<string, string | undefined>): string {
+function extractUpperLayers(slots?: Record<string, unknown>): string[] {
+  if (!slots) return [];
+  const raw = Array.isArray(slots.upperLayers)
+    ? slots.upperLayers
+    : [slots.top, slots.midlayer, slots.outerwear];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of raw) {
+    if (typeof id === 'string' && id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function slotsSignature(slots?: Record<string, unknown>): string {
   const s = slots || {};
-  return ['outerwear', 'midlayer', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc']
-    .map((k) => `${k}:${s[k] || ''}`)
-    .join('|');
+  const upper = extractUpperLayers(s).join(',');
+  return [
+    `upper:${upper}`,
+    `bottom:${typeof s.bottom === 'string' ? s.bottom : ''}`,
+    `socks:${typeof s.socks === 'string' ? s.socks : ''}`,
+    `shoes:${typeof s.shoes === 'string' ? s.shoes : ''}`,
+    `scarf_hat:${typeof s.scarf_hat === 'string' ? s.scarf_hat : ''}`,
+    `bag_acc:${typeof s.bag_acc === 'string' ? s.bag_acc : ''}`,
+  ].join('|');
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -548,16 +570,34 @@ export default {
               allOutfits.find((o) => o.id === claimed.outfitId) ||
               allOutfits.find((o) => slotsSignature(o.slots) === slotsSignature(claimed.slots)) ||
               null;
-            const effectiveSlots = claimed.slots || outfit?.slots || {};
-            // 按由内到外的叠穿顺序传递给生图引擎
-            const order = ['top', 'midlayer', 'outerwear', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'];
-            const resolvedItems = order
-              .map((slot) => {
-                const gid = effectiveSlots[slot];
-                const found = gid ? allItems.find((it) => it.id === gid) : null;
-                return found ? { slot, item: found } : null;
-              })
+            const effectiveSlots = (claimed.slots || outfit?.slots || {}) as Record<string, unknown>;
+            const upperIds = extractUpperLayers(effectiveSlots);
+            const resolvedItems: {
+              slot: string;
+              layerIndex?: number;
+              layerTotal?: number;
+              item: any;
+            }[] = [];
+
+            // 先按由内到外的严格顺序解析全部上身叠穿单品（支持同品类强行叠加与任意多层）
+            const validUpper = upperIds
+              .map((gid) => allItems.find((it) => it.id === gid))
               .filter(Boolean);
+            validUpper.forEach((found, idx) => {
+              resolvedItems.push({
+                slot: 'upper_layer',
+                layerIndex: idx + 1,
+                layerTotal: validUpper.length,
+                item: found,
+              });
+            });
+
+            // 再解析下装、袜子、鞋履、围巾帽饰、包袋配饰
+            for (const slot of ['bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc']) {
+              const gid = effectiveSlots[slot];
+              const found = typeof gid === 'string' ? allItems.find((it) => it.id === gid) : null;
+              if (found) resolvedItems.push({ slot, item: found });
+            }
             return json({
               ok: true,
               job: claimed,
@@ -910,7 +950,7 @@ export default {
           kind?: 'outfit_tryon' | 'garment_wash';
           outfitId?: string;
           outfitName?: string;
-          slots?: Record<string, string | undefined>;
+          slots?: Record<string, string | string[] | undefined>;
           viewMode?: 'front' | 'front_back' | 'three_view';
           scene?: 'studio_white' | 'editorial_warm' | 'street_natural' | 'business_window';
           customNote?: string;

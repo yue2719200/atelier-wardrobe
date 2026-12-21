@@ -1,12 +1,15 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Box,
   CheckCircle2,
   Dices,
   Laptop,
   Layers,
   Lock,
+  Plus,
   Save,
   Sparkles,
   Trash2,
@@ -31,6 +34,12 @@ import type {
 } from '../types';
 import { OCCASION_OPTIONS, SEASONS, TEMP_RANGES } from '../data/taxonomy';
 import { generateRandomOutfit } from '../lib/recommender';
+import {
+  getAllSelectedItemIds,
+  getUpperLayers,
+  isUpperSlotKey,
+  withUpperLayers,
+} from '../lib/layering';
 import { ThreeMannequinStage } from './ThreeMannequinStage';
 import { CanvasCollageStage } from './CanvasCollageStage';
 import { AiTryOnStage } from './AiTryOnStage';
@@ -85,53 +94,37 @@ const SLOT_DEFS: { key: keyof OutfitSlots; cat: CategoryKey; label: string; isMi
 
 export function buildDefaultPlacements(slots: OutfitSlots): CanvasPlacement[] {
   const list: CanvasPlacement[] = [];
-  if (slots.top) {
+  const upperIds = getUpperLayers(slots);
+  upperIds.forEach((id, idx) => {
+    const count = upperIds.length;
+    const x =
+      count === 1
+        ? 45
+        : Math.round(28 + (idx / Math.max(1, count - 1)) * 38);
     list.push({
-      itemId: slots.top,
+      itemId: id,
       side: 'front',
-      x: slots.midlayer ? 30 : 38,
-      y: 31,
-      scale: 0.94,
-      rotation: -2,
-      zIndex: 2,
+      x,
+      y: 31 + idx,
+      scale: Number((0.93 + idx * 0.05).toFixed(2)),
+      rotation: idx === 0 ? -2 : idx === count - 1 ? 3 : 0,
+      zIndex: 2 + idx,
     });
-  }
-  if (slots.midlayer) {
-    list.push({
-      itemId: slots.midlayer,
-      side: 'front',
-      x: 47,
-      y: 32,
-      scale: 0.99,
-      rotation: 1,
-      zIndex: 3,
-    });
-  }
-  if (slots.outerwear) {
-    list.push({
-      itemId: slots.outerwear,
-      side: 'front',
-      x: slots.midlayer ? 65 : slots.top ? 61 : 48,
-      y: 33,
-      scale: 1.05,
-      rotation: 3,
-      zIndex: 4,
-    });
-  }
+  });
   if (slots.scarf_hat) {
-    list.push({ itemId: slots.scarf_hat, side: 'front', x: 82, y: 20, scale: 0.66, rotation: 6, zIndex: 7 });
+    list.push({ itemId: slots.scarf_hat, side: 'front', x: 82, y: 20, scale: 0.66, rotation: 6, zIndex: 9 });
   }
   if (slots.bottom) {
     list.push({ itemId: slots.bottom, side: 'front', x: 47, y: 68, scale: 1.0, rotation: 0, zIndex: 3 });
   }
   if (slots.socks) {
-    list.push({ itemId: slots.socks, side: 'front', x: 74, y: 63, scale: 0.56, rotation: 5, zIndex: 5 });
+    list.push({ itemId: slots.socks, side: 'front', x: 74, y: 63, scale: 0.56, rotation: 5, zIndex: 7 });
   }
   if (slots.shoes) {
-    list.push({ itemId: slots.shoes, side: 'front', x: 78, y: 82, scale: 0.74, rotation: -5, zIndex: 6 });
+    list.push({ itemId: slots.shoes, side: 'front', x: 78, y: 82, scale: 0.74, rotation: -5, zIndex: 8 });
   }
   if (slots.bag_acc) {
-    list.push({ itemId: slots.bag_acc, side: 'front', x: 20, y: 69, scale: 0.72, rotation: -4, zIndex: 6 });
+    list.push({ itemId: slots.bag_acc, side: 'front', x: 20, y: 69, scale: 0.72, rotation: -4, zIndex: 8 });
   }
   return list;
 }
@@ -169,6 +162,8 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   const [randSeason, setRandSeason] = useState<SeasonKey | 'all'>('all');
   const [randTemp, setRandTemp] = useState<TempKey | 'all'>('all');
   const [showUnavailable, setShowUnavailable] = useState(false);
+  const [freeStackMode, setFreeStackMode] = useState(true);
+  const [showAllUpper, setShowAllUpper] = useState(false);
   const [shuffling, setShuffling] = useState(false);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [lookName, setLookName] = useState('');
@@ -186,16 +181,26 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
 
   const activeSlotDef = SLOT_DEFS.find((s) => s.key === activeSlot) ?? SLOT_DEFS[2];
   const activeSlotCat = activeSlotDef.cat;
+  const activeIsUpper = isUpperSlotKey(activeSlot);
+  const upperLayers = useMemo(() => getUpperLayers(slots), [slots]);
+  const upperLayerItems = useMemo(
+    () =>
+      upperLayers
+        .map((id) => itemsById.get(id))
+        .filter((x): x is GarmentItem => Boolean(x)),
+    [upperLayers, itemsById]
+  );
+
   const matchesActiveSlot = (i: GarmentItem) => {
     if (i.isPrivate) return false;
-    if (activeSlotDef.isMidlayer) {
-      return i.category === 'top' || (i.category === 'outerwear' && i.thickness !== 'thick');
+    if (activeIsUpper && (showAllUpper || activeSlotDef.isMidlayer)) {
+      return i.category === 'top' || i.category === 'outerwear';
     }
     return i.category === activeSlotCat;
   };
   const unavailableCountInSlot = useMemo(
     () => items.filter((i) => matchesActiveSlot(i) && i.status !== 'in_closet').length,
-    [items, activeSlotDef]
+    [items, activeSlotDef, showAllUpper, activeIsUpper]
   );
 
   const pickerItems = useMemo(
@@ -203,13 +208,10 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
       items.filter(
         (i) => matchesActiveSlot(i) && (showUnavailable || i.status === 'in_closet')
       ),
-    [items, activeSlotDef, showUnavailable]
+    [items, activeSlotDef, showUnavailable, showAllUpper, activeIsUpper]
   );
 
-  const selectedIds = useMemo(
-    () => Object.values(slots).filter((v): v is string => Boolean(v)),
-    [slots]
-  );
+  const selectedIds = useMemo(() => getAllSelectedItemIds(slots), [slots]);
 
   /** 老虎机滚动盲盒洗牌动效：未锁定槽位快速连跳 4 帧后定格 */
   const handleRandomShuffle = () => {
@@ -242,11 +244,52 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   };
 
   const handleSelectItemForSlot = (item: GarmentItem) => {
+    if (activeIsUpper) {
+      const current = getUpperLayers(slots);
+      const existsIdx = current.indexOf(item.id);
+      if (freeStackMode) {
+        // 自由强行叠加模式：点击未穿单品自动叠到最外层，点击已穿单品则脱下
+        const nextLayers =
+          existsIdx >= 0
+            ? current.filter((id) => id !== item.id)
+            : [...current, item.id];
+        onChangeSlots(withUpperLayers(slots, nextLayers, itemsById), true);
+        return;
+      }
+      // 单槽替换模式：仅替换对应槽位并重建 upperLayers
+      const draft: OutfitSlots = { ...slots, [activeSlot]: item.id };
+      const rebuilt = [draft.top, draft.midlayer, draft.outerwear].filter(
+        (x, idx, arr): x is string => Boolean(x) && arr.indexOf(x) === idx
+      );
+      onChangeSlots(withUpperLayers(draft, rebuilt, itemsById), true);
+      return;
+    }
     const next: OutfitSlots = { ...slots, [activeSlot]: item.id };
     onChangeSlots(next, true);
   };
 
+  const handleMoveUpperLayer = (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= upperLayers.length) return;
+    const next = [...upperLayers];
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved);
+    onChangeSlots(withUpperLayers(slots, next, itemsById), true);
+  };
+
+  const handleRemoveUpperLayer = (itemId: string) => {
+    const next = upperLayers.filter((id) => id !== itemId);
+    onChangeSlots(withUpperLayers(slots, next, itemsById), true);
+  };
+
   const handleClearSlot = (key: keyof OutfitSlots) => {
+    if (isUpperSlotKey(key)) {
+      const targetId = slots[key];
+      if (typeof targetId === 'string') {
+        handleRemoveUpperLayer(targetId);
+        return;
+      }
+    }
     const next: OutfitSlots = { ...slots };
     delete next[key];
     onChangeSlots(next, true);
@@ -465,7 +508,8 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
 
           <div className="slot-grid slot-grid-7 slot-grid-8">
             {SLOT_DEFS.map((slotDef) => {
-              const item = slots[slotDef.key] ? itemsById.get(slots[slotDef.key]!) : null;
+              const rawSlotVal = slots[slotDef.key];
+              const item = typeof rawSlotVal === 'string' ? itemsById.get(rawSlotVal) ?? null : null;
               const isLocked = Boolean(lockedSlots[slotDef.key]);
               const isActive = activeSlot === slotDef.key;
               return (
@@ -509,34 +553,122 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
               );
             })}
           </div>
+          {/* 上身自由强行叠穿 · 由内到外层级排序条 */}
+          {upperLayerItems.length > 0 && (
+            <div className="layer-order-bar">
+              <div className="layer-order-head">
+                <span className="layer-order-title">
+                  <Layers size={12} /> 上身叠穿顺序（由内 → 到外，共 {upperLayerItems.length} 层）
+                </span>
+                <span className="muted-xs">点 ← → 随时调换里外顺序</span>
+              </div>
+              <div className="layer-order-track">
+                {upperLayerItems.map((it, idx) => {
+                  const posLabel =
+                    upperLayerItems.length === 1
+                      ? '第1层'
+                      : idx === 0
+                        ? '第1层·最里'
+                        : idx === upperLayerItems.length - 1
+                          ? `第${idx + 1}层·最外`
+                          : `第${idx + 1}层`;
+                  return (
+                    <div key={it.id} className="layer-order-chip">
+                      <span className="layer-chip-badge">{posLabel}</span>
+                      <div className="layer-chip-thumb">
+                        <GarmentImage mode={mode} imageId={it.frontImageId} alt={it.name} />
+                      </div>
+                      <span className="layer-chip-name" title={it.name}>
+                        {it.subCategory}
+                      </span>
+                      <div className="layer-chip-ctrls">
+                        <button
+                          type="button"
+                          className="micro-icon"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveUpperLayer(idx, -1)}
+                          title="往里移一层（更贴身）"
+                        >
+                          <ArrowLeft size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          className="micro-icon"
+                          disabled={idx === upperLayerItems.length - 1}
+                          onClick={() => handleMoveUpperLayer(idx, 1)}
+                          title="往外移一层（套在外面）"
+                        >
+                          <ArrowRight size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          className="micro-icon"
+                          onClick={() => handleRemoveUpperLayer(it.id)}
+                          title="脱下此层"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="panel-card picker-card">
-          <div className="panel-head-row">
+          <div className="panel-head-row" style={{ flexWrap: 'wrap', gap: 6 }}>
             <h4>
-              挑选「{SLOT_DEFS.find((s) => s.key === activeSlot)?.label}」（{pickerItems.length}）
+              挑选「{activeIsUpper && showAllUpper ? '全部上衣与外套' : activeSlotDef.label}」（{pickerItems.length}）
             </h4>
-            {unavailableCountInSlot > 0 && (
-              <button
-                type="button"
-                className="tiny-chip"
-                onClick={() => setShowUnavailable((v) => !v)}
-              >
-                {showUnavailable
-                  ? '仅看在柜可穿'
-                  : `另有 ${unavailableCountInSlot} 件待洗/封存`}
-              </button>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+              {activeIsUpper && (
+                <>
+                  <button
+                    type="button"
+                    className={`tiny-chip ${freeStackMode ? 'active' : ''}`}
+                    onClick={() => setFreeStackMode((v) => !v)}
+                    title="开启后连续点击多件上装/外套直接强行叠加，不会顶掉上一件"
+                  >
+                    <Layers size={11} style={{ display: 'inline', marginRight: 2 }} />
+                    {freeStackMode ? '自由叠加已开' : '单选替换'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`tiny-chip ${showAllUpper ? 'active' : ''}`}
+                    onClick={() => setShowAllUpper((v) => !v)}
+                    title="同屏显示全部上装与外套，方便一次连选叠加"
+                  >
+                    {showAllUpper ? '仅看当前槽位' : '全部上衣/外套'}
+                  </button>
+                </>
+              )}
+              {unavailableCountInSlot > 0 && (
+                <button
+                  type="button"
+                  className="tiny-chip"
+                  onClick={() => setShowUnavailable((v) => !v)}
+                >
+                  {showUnavailable
+                    ? '仅看在柜可穿'
+                    : `另有 ${unavailableCountInSlot} 件待洗/封存`}
+                </button>
+              )}
+            </div>
           </div>
 
           {pickerItems.length === 0 ? (
             <div className="empty-inline">
-              暂无可用的「{SLOT_DEFS.find((s) => s.key === activeSlot)?.label}」，点顶部「+ 录入衣物」添加吧。
+              暂无可用的「{activeSlotDef.label}」，点顶部「+ 录入衣物」添加吧。
             </div>
           ) : (
             <div className="picker-grid">
               {pickerItems.map((item) => {
-                const isSelected = slots[activeSlot] === item.id;
+                const layerIdx = activeIsUpper ? upperLayers.indexOf(item.id) : -1;
+                const isSelected = activeIsUpper
+                  ? layerIdx >= 0
+                  : slots[activeSlot] === item.id;
                 return (
                   <button
                     key={item.id}
@@ -546,6 +678,13 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
                   >
                     <div className="picker-thumb">
                       <GarmentImage mode={mode} imageId={item.frontImageId} alt={item.name} />
+                      {activeIsUpper && layerIdx >= 0 ? (
+                        <span className="badge-layer-num">第{layerIdx + 1}层</span>
+                      ) : activeIsUpper && freeStackMode ? (
+                        <span className="badge-layer-add">
+                          <Plus size={9} /> 叠穿
+                        </span>
+                      ) : null}
                       {item.backImageId && <span className="badge-3d">双面</span>}
                     </div>
                     <div className="picker-title">{item.name}</div>

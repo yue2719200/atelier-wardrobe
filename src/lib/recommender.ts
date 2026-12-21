@@ -113,6 +113,10 @@ export function generateRandomOutfit(
     const bagPool = byCat('bag_acc');
     next.bag_acc = bagPool.length > 0 && Math.random() > 0.35 ? pickRandom(bagPool)?.id : undefined;
   }
+  const mergedUpper = [next.top, next.midlayer, next.outerwear].filter(
+    (x, idx, arr): x is string => Boolean(x) && arr.indexOf(x) === idx
+  );
+  next.upperLayers = mergedUpper.length > 0 ? mergedUpper : undefined;
   return next;
 }
 
