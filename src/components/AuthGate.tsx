@@ -62,7 +62,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <img src="/icon.svg" alt="Atelier" className="auth-logo" />
           <div>
             <h1>Atelier · 私人电子衣橱</h1>
-            <p className="muted-sm">拍照/官图一键抠图 · 正反面 3D 旋转穿搭 · 全平台云同步</p>
+            <p className="muted-sm">拍照/搜官图一键抠图 · 自由叠穿与 AI 实穿大片 · 全平台云同步</p>
           </div>
         </div>
 
@@ -129,7 +129,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           <div className="auth-form">
             <h2>本地预览模式</h2>
             <p className="muted-sm">
-              当前未检测到线上 Cloudflare Worker 接口，可直接进入本机离线衣橱体验全部抠图、3D 旋转与穿搭功能。
+              当前未检测到线上 Cloudflare Worker 接口，可直接进入本机离线衣橱体验全部抠图、2D 拼贴与衣物管理功能。
             </p>
           </div>
         )}

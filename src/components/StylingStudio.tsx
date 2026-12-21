@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
-  Box,
   CheckCircle2,
   Dices,
   Laptop,
@@ -30,7 +29,6 @@ import type {
   TryOnSceneMode,
   TryOnViewMode,
   UserPreferences,
-  WeatherInfo,
 } from '../types';
 import { OCCASION_OPTIONS, SEASONS, TEMP_RANGES } from '../data/taxonomy';
 import { generateRandomOutfit } from '../lib/recommender';
@@ -40,7 +38,6 @@ import {
   isUpperSlotKey,
   withUpperLayers,
 } from '../lib/layering';
-import { ThreeMannequinStage } from './ThreeMannequinStage';
 import { CanvasCollageStage } from './CanvasCollageStage';
 import { AiTryOnStage } from './AiTryOnStage';
 import { GarmentImage } from './GarmentImage';
@@ -49,20 +46,17 @@ import { MotionModal, SPRING_SNAPPY } from './MotionPrimitives';
 
 interface StylingStudioProps {
   mode: StorageMode;
-  theme: 'light' | 'dark';
   bodyShape: BodyShapeKey;
   preferences: UserPreferences;
   items: GarmentItem[];
   outfits: OutfitRecord[];
   slots: OutfitSlots;
   placements: CanvasPlacement[];
-  weather: WeatherInfo | null;
   renderJobs: CloudRenderJob[];
   bridgeConfigured: boolean;
   bridgeOnline: boolean;
   onChangeSlots: (slots: OutfitSlots, autoRebuildPlacements?: boolean) => void;
   onChangePlacements: (placements: CanvasPlacement[]) => void;
-  onChangeBodyShape: (shape: BodyShapeKey) => void;
   onSaveOutfit: (record: OutfitRecord) => Promise<void>;
   onDispatchOutfitTryOn: (opts: {
     slots: OutfitSlots;
@@ -76,8 +70,6 @@ interface StylingStudioProps {
   onUploadCloudAvatar: (blob: Blob) => Promise<void>;
   onClearCloudAvatar: () => Promise<void>;
   onMarkWornToday: (itemIds: string[], currentSlots: OutfitSlots) => Promise<void>;
-  onEditItemBack: (item: GarmentItem) => void;
-  onSaveFitAdjust: (itemId: string, fitAdjust: { yOffset: number; scale: number }) => Promise<void>;
   onOpenSettings: () => void;
 }
 
@@ -131,20 +123,17 @@ export function buildDefaultPlacements(slots: OutfitSlots): CanvasPlacement[] {
 
 export const StylingStudio: React.FC<StylingStudioProps> = ({
   mode,
-  theme,
   bodyShape,
   preferences,
   items,
   outfits,
   slots,
   placements,
-  weather,
   renderJobs,
   bridgeConfigured,
   bridgeOnline,
   onChangeSlots,
   onChangePlacements,
-  onChangeBodyShape,
   onSaveOutfit,
   onDispatchOutfitTryOn,
   onCancelRenderJob,
@@ -152,11 +141,9 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   onUploadCloudAvatar,
   onClearCloudAvatar,
   onMarkWornToday,
-  onEditItemBack,
-  onSaveFitAdjust,
   onOpenSettings,
 }) => {
-  const [stageMode, setStageMode] = useState<'3d' | '2d' | 'ai'>('3d');
+  const [stageMode, setStageMode] = useState<'ai' | '2d'>('ai');
   const [activeSlot, setActiveSlot] = useState<keyof OutfitSlots>('top');
   const [lockedSlots, setLockedSlots] = useState<Partial<Record<keyof OutfitSlots, boolean>>>({});
   const [randSeason, setRandSeason] = useState<SeasonKey | 'all'>('all');
@@ -339,10 +326,10 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
           <div className="seg-group seg-lg">
             <button
               type="button"
-              className={`seg-btn ${stageMode === '3d' ? 'active' : ''}`}
-              onClick={() => setStageMode('3d')}
+              className={`seg-btn ${stageMode === 'ai' ? 'active' : ''}`}
+              onClick={() => setStageMode('ai')}
             >
-              {stageMode === '3d' && (
+              {stageMode === 'ai' && (
                 <motion.span
                   layoutId="studioStageModePill"
                   className="seg-active-pill"
@@ -350,7 +337,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
                 />
               )}
               <span className="seg-btn-label">
-                <Box size={15} /> <span>3D 试衣台</span>
+                <Sparkles size={14} /> <span>AI 真实试穿</span>
               </span>
             </button>
             <button
@@ -366,23 +353,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
                 />
               )}
               <span className="seg-btn-label">
-                <Layers size={15} /> <span>2D 拼贴</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className={`seg-btn ${stageMode === 'ai' ? 'active' : ''}`}
-              onClick={() => setStageMode('ai')}
-            >
-              {stageMode === 'ai' && (
-                <motion.span
-                  layoutId="studioStageModePill"
-                  className="seg-active-pill"
-                  transition={SPRING_SNAPPY}
-                />
-              )}
-              <span className="seg-btn-label">
-                <Sparkles size={14} /> <span>AI 试穿</span>
+                <Layers size={15} /> <span>2D 自由拼贴</span>
               </span>
             </button>
           </div>
@@ -411,19 +382,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
           </div>
         </div>
 
-        {stageMode === '3d' ? (
-          <ThreeMannequinStage
-            mode={mode}
-            theme={theme}
-            bodyShape={bodyShape}
-            slots={slots}
-            itemsById={itemsById}
-            weather={weather}
-            onChangeBodyShape={onChangeBodyShape}
-            onEditItemBack={onEditItemBack}
-            onSaveFitAdjust={onSaveFitAdjust}
-          />
-        ) : stageMode === '2d' ? (
+        {stageMode === '2d' ? (
           <CanvasCollageStage
             mode={mode}
             placements={placements}

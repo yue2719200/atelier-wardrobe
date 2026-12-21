@@ -790,7 +790,7 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
                 <FlipHorizontal2 size={14} />
                 <span>背面图</span>
                 <span className={`dot-pill ${sides.back.workCanvas ? 'ok' : ''}`}>
-                  {sides.back.workCanvas ? '3D双面可用' : '选填'}
+                  {sides.back.workCanvas ? '双面已备' : '选填'}
                 </span>
               </button>
             </div>
@@ -928,7 +928,7 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
                   <p className="cutout-empty-title">
                     {activeSide === 'front'
                       ? '上传或拍摄衣物正面照片 / 电商官方图'
-                      : '上传衣物背面图（可选，3D 旋转 180° 时自动展示）'}
+                      : '上传衣物背面图（可选，用于 AI 试穿正背双视 / 三视图生成）'}
                   </p>
                   <p className="muted-sm">电脑可直接按 Ctrl+V 粘贴截图 · 自动压缩去背景</p>
                   <div className="cutout-upload-actions">

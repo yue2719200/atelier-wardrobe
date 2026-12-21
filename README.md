@@ -1,14 +1,14 @@
 <div align="center">
 
-![Atelier 智能电子衣橱与 3D 穿搭助手](./docs/media/hero-banner.png)
+![Atelier 智能电子衣橱与 AI 穿搭助手](./docs/media/hero-banner.png)
 
-# Atelier · 智能电子衣橱与 3D 穿搭助手
+# Atelier · 智能电子衣橱与 AI 穿搭助手
 
 **跨平台 PWA 网页应用 + Cloudflare Workers & KV（1 GB 免费存储，免绑信用卡）全栈私人电子衣橱**
 
 [![React 19](https://img.shields.io/badge/React-19-181715?style=flat-square&logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Three.js](https://img.shields.io/badge/Three.js-3D%20Runway-000000?style=flat-square&logo=threedotjs)](https://threejs.org/)
+[![Motion](https://img.shields.io/badge/Motion-Physics%20UI-181715?style=flat-square)](https://motion.dev/)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20KV-F38020?style=flat-square&logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-b8936a?style=flat-square)](./LICENSE)
 
@@ -58,14 +58,15 @@
   - 支持手机拍照、相册选图、桌面端 `Ctrl+V` 粘贴官图、**站内免 Key 输入衣服名称/货号直搜高清白底/平铺/背面官图点选 1 秒自动抠图**（含 Google 图片搜快捷跳转与粘贴图片链接直拉），以及一次最多 20 张批量极速导入。
   - 内置毫秒级离线边缘去底 + 魔棒点除 + 擦除/恢复画笔 + 浏览器端离线 AI 深度抠图（`@imgly/background-removal`）。
   - 自动裁透明白边、提取衣物主色，并压缩为轻量透明 WebP（~60–150 KB/件，1 GB 免费 KV 可存 6,500+ 件）。
-- **8 大类全衣物 + 正反面双面档案**
+- **8 大类全衣物 + 正反面双面档案 + 首页自定义排序（V2.0）**
   - 覆盖：外套大衣、上装内搭、下装裤裙、袜子、鞋履、围巾帽饰、包袋配饰、内衣家居。
-  - 正面必填、背面选填；支持四季、适温区间、厚薄、材质、尺码、单价、数量与收纳位置；内置私密衣物保护开关（默认隐藏且不参与日常穿搭推荐）。
+  - 正面必填、背面选填（背面图用于 AI 双视角/三视图实穿）；支持四季、适温区间、厚薄、材质、尺码、单价、数量与收纳位置；内置私密衣物保护开关。
+  - **首页衣橱自由排序**：一键进入排序模式，桌面端支持卡片直接拖拽换位，手机端提供无滑动冲突的「前移 / 置顶 / 后移」按钮，筛选状态下自动回填全局对应槽位；支持一键按品类、按品牌、穿次优先或最新入库归组。
 - **官方品牌矢量图库与自由删减**
   - 内置 53 个分档品牌与 48 个自托管矢量 SVG 徽标，支持明暗主题自动反色；可在录入选择器与品牌图鉴墙一键删除/精简不买的品牌，并随时单个或全部恢复。
-- **3D 旋转试衣台（支持三层叠穿展开）+ 2D 杂志拼贴 + 电脑 Antigravity 云端自动画图桥接（免 API Key）**
-  - Three.js 360° 拖拽旋转 **8 部位三层叠穿**人台（内搭上装 → 中层叠穿衬衫/毛衣/卫衣/马甲 → 外层外套，及袜子/鞋/围巾帽/包配），一键「叠穿展开」透视看清三层配色与层次比例，转到背面自动展示真实背面抠图；支持逐层弹簧入场、双指缩放、实时版型微调（`fitAdjust`）及 `1080×1440` Lookbook 海报导出。
-  - **零 API Key 自动真实试穿 & 棚拍洗图（本地信箱免沙盒联网架构）**：保存穿搭或查看 Lookbook 时一键派单至云端 KV 任务队列，支持 6 种「叠穿穿法快捷标签」（外套敞开、下摆露白边、露衬衫领/袖口、卷裤脚露中筒袜等）；本机 Antigravity Sidecar 守护进程每 15 秒低功耗拉单并预先下载参考图落盘，唤起纯本地免联网会话调用 `image-generator` 生成真实试穿大片或单件棚拍白底图，自动压缩/精抠为高清 WebP 回传云端 KV，一次生成跨设备永久零算力秒看。
+- **自由多层叠穿 + 电脑 Antigravity 云端 AI 真实试穿 & 棚拍洗图识图（免 API Key）+ 2D 杂志拼贴**
+  - **自由多层叠穿**：支持最多 6 层上装/外套任意叠加（如衬衫叠卫衣再叠大衣），提供由内到外可视排序条与同屏快选；V2.0 聚焦真实 AI 实穿效果与 2D 自由拼贴，移除旧版 3D 人台，前端包体积直降 ~483 KB。
+  - **零 API Key 自动真实试穿 & 棚拍洗图（本地信箱免沙盒联网架构）**：保存穿搭或查看 Lookbook 时一键派单至云端 KV 任务队列，支持 6 种「叠穿穿法快捷标签」（外套敞开、下摆露白边、露衬衫领/袖口、卷裤脚露中筒袜等）；单件修图支持自定义修图要求（去吊牌/去衣架/熨平/残缺局部图补全）并在洗图回传时自动识别品牌（自动匹配官方 SVG）、颜色、品类、季节与材质写回衣橱。本机 Antigravity Sidecar 守护进程低功耗接单处理并回传高清 WebP，一次生成跨设备永久零算力秒看。
 - **全衣物资产管家**
   - 收纳位置盘点地图、洗衣篮一键洗净回柜、智能出差/旅行打包清单（装箱打勾进度）、一键按季批量换季封存/启封、吃灰单品提醒与单次穿着成本（CPW）排行。
 - **随意穿搭 + 天气/AI 推荐**
@@ -77,7 +78,7 @@
 
 ## 技术栈
 
-- **前端**：React 19 + TypeScript + Vite 6 + Motion + Three.js + `@imgly/background-removal` + Lucide Icons
+- **前端**：React 19 + TypeScript + Vite 6 + Motion + `@imgly/background-removal` + Lucide Icons
 - **动效与移动端体验**：内置 `Motion` 物理弹簧导航滑块（`layoutId`）、卡片流式重排、滚动数字计数、桌面指针光斑与原生级移动端体验（紧凑顶栏、悬浮毛玻璃底部 Dock、单行横滑筛选与 7 部位槽位、iOS 风格 Bottom Sheet 抽屉与分步抠图，全面尊重 `prefers-reduced-motion`）
 - **后端与托管**：Cloudflare Workers + Workers Static Assets + Cloudflare Workers KV
 
@@ -90,7 +91,7 @@ npm install
 npm run dev
 ```
 
-打开浏览器访问控制台输出的本地地址，点击「仅在本设备本地使用」即可直接体验全部抠图、3D 试衣与衣物管理功能（支持一键载入 7 件内置双面样衣）。
+打开浏览器访问控制台输出的本地地址，点击「仅在本设备本地使用」即可直接体验全部抠图、衣橱排序、2D 拼贴与衣物管理功能（支持一键载入 7 件内置双面样衣）。
 
 ### 2. 三步免费部署到 Cloudflare Workers + KV（无需信用卡）
 

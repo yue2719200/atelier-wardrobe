@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import {
-  Box,
   ClipboardList,
   Cloud,
   HardDrive,
   Images,
   Laptop,
+  Layers,
   Loader2,
   Moon,
   Plus,
@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import type {
   AiSettings,
-  BodyShapeKey,
   CanvasPlacement,
   CloudRenderJob,
   GarmentItem,
@@ -390,15 +389,11 @@ export const App: React.FC = () => {
     );
   };
 
-  const handleSaveFitAdjust = async (
-    itemId: string,
-    fitAdjust: { yOffset: number; scale: number }
+  const handleReorderItems = async (
+    nextItems: GarmentItem[],
+    msg = '已保存衣橱排序并同步云端'
   ) => {
-    const now = new Date().toISOString();
-    const nextItems = catalog.items.map((x) =>
-      x.id === itemId ? { ...x, fitAdjust, updatedAt: now } : x
-    );
-    await persistCatalog({ ...catalog, items: nextItems }, '已记住该件在 3D 人台的上身版型位置');
+    await persistCatalog({ ...catalog, items: nextItems }, msg);
   };
 
   const handleQuickStatusChange = async (item: GarmentItem, nextStatus: GarmentStatus) => {
@@ -446,7 +441,7 @@ export const App: React.FC = () => {
     if (item.backImageId) deleteGarmentImage(mode, item.backImageId);
   };
 
-  const handleTryOn3D = (item: GarmentItem) => {
+  const handleTryOnStudio = (item: GarmentItem) => {
     let nextSlots: OutfitSlots;
     if (item.category === 'top' || item.category === 'outerwear') {
       const prevUpper = getUpperLayers(slots);
@@ -460,7 +455,7 @@ export const App: React.FC = () => {
     setSlots(nextSlots);
     setPlacements(buildDefaultPlacements(nextSlots));
     setActiveTab('studio');
-    showToast(`已将「${item.subCategory}」叠穿上 3D 试衣台`);
+    showToast(`已将「${item.subCategory}」叠穿加入 AI 试穿工坊`);
   };
 
   const handleSeedDemo = async () => {
@@ -793,7 +788,7 @@ export const App: React.FC = () => {
 
   const navItems: { key: TabKey; label: string; mobileLabel: string; icon: React.ReactNode; badge?: number }[] = [
     { key: 'closet', label: '衣橱', mobileLabel: '衣橱', icon: <Shirt size={16} /> },
-    { key: 'studio', label: '3D 试衣与穿搭', mobileLabel: '3D穿搭', icon: <Box size={16} /> },
+    { key: 'studio', label: 'AI 试穿穿搭', mobileLabel: 'AI穿搭', icon: <Layers size={16} /> },
     { key: 'suggest', label: '穿搭建议', mobileLabel: '推荐', icon: <Sparkles size={16} /> },
     {
       key: 'manager',
@@ -813,7 +808,7 @@ export const App: React.FC = () => {
             <img src="/icon.svg" alt="Atelier" className="brand-icon" />
             <div>
               <div className="brand-name">ATELIER</div>
-              <div className="brand-sub hide-xs">全衣物管家 · 3D 穿搭助手</div>
+              <div className="brand-sub hide-xs">全衣物管家 · AI 实穿穿搭助手</div>
             </div>
           </div>
 
@@ -931,7 +926,8 @@ export const App: React.FC = () => {
                 setEditorState({ open: true, item, initialSide })
               }
               onDelete={handleDeleteGarment}
-              onTryOn3D={handleTryOn3D}
+              onTryOn={handleTryOnStudio}
+              onReorderItems={handleReorderItems}
               onQuickStatusChange={handleQuickStatusChange}
               onDispatchGarmentWash={handleDispatchGarmentWash}
               onCancelRenderJob={handleCancelRenderJob}
@@ -942,22 +938,17 @@ export const App: React.FC = () => {
           {activeTab === 'studio' && (
             <StylingStudio
               mode={mode}
-              theme={catalog.preferences.theme}
               bodyShape={catalog.preferences.bodyShape}
               preferences={catalog.preferences}
               items={catalog.items}
               outfits={catalog.outfits}
               slots={slots}
               placements={placements}
-              weather={weather}
               renderJobs={renderJobs}
               bridgeConfigured={bridgeConfigured}
               bridgeOnline={bridgeOnline}
               onChangeSlots={handleChangeSlots}
               onChangePlacements={setPlacements}
-              onChangeBodyShape={(shape: BodyShapeKey) =>
-                handleUpdatePreferences({ bodyShape: shape })
-              }
               onSaveOutfit={handleSaveOutfit}
               onDispatchOutfitTryOn={handleDispatchOutfitTryOn}
               onCancelRenderJob={handleCancelRenderJob}
@@ -965,10 +956,6 @@ export const App: React.FC = () => {
               onUploadCloudAvatar={handleUploadCloudAvatar}
               onClearCloudAvatar={handleClearCloudAvatar}
               onMarkWornToday={handleMarkWornToday}
-              onEditItemBack={(item) =>
-                setEditorState({ open: true, item, initialSide: 'back' })
-              }
-              onSaveFitAdjust={handleSaveFitAdjust}
               onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
@@ -987,7 +974,7 @@ export const App: React.FC = () => {
                 setSlots(nextSlots);
                 setPlacements(outfit?.placements ?? buildDefaultPlacements(nextSlots));
                 setActiveTab('studio');
-                showToast('已载入至 3D 试衣台');
+                showToast('已载入至 AI 试穿工坊');
               }}
               onDispatchOutfitTryOn={handleDispatchOutfitTryOn}
               onCancelRenderJob={handleCancelRenderJob}

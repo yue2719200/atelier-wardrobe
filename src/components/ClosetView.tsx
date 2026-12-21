@@ -2,14 +2,20 @@ import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
-  Box,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpDown,
+  ArrowUpToLine,
+  Check,
   CheckCircle2,
   Edit3,
   Eye,
   EyeOff,
   FlipHorizontal2,
+  GripVertical,
   Images,
   Laptop,
+  Layers,
   Loader2,
   Lock,
   MapPin,
@@ -52,7 +58,8 @@ interface ClosetViewProps {
   onBatchImport: () => void;
   onEdit: (item: GarmentItem, initialSide?: 'front' | 'back') => void;
   onDelete: (item: GarmentItem) => void;
-  onTryOn3D: (item: GarmentItem) => void;
+  onTryOn: (item: GarmentItem) => void;
+  onReorderItems: (nextItems: GarmentItem[], msg?: string) => Promise<void>;
   onQuickStatusChange: (item: GarmentItem, nextStatus: GarmentStatus) => Promise<void>;
   onDispatchGarmentWash: (
     item: GarmentItem,
@@ -71,7 +78,8 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   onBatchImport,
   onEdit,
   onDelete,
-  onTryOn3D,
+  onTryOn,
+  onReorderItems,
   onQuickStatusChange,
   onDispatchGarmentWash,
   onCancelRenderJob,
@@ -87,6 +95,13 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
   const [seeding, setSeeding] = useState(false);
+
+  // V2.0 首页衣橱自定义排序状态（桌面拖拽 + 手机按钮 + 一键智能归组）
+  const [reorderMode, setReorderMode] = useState(false);
+  const [draftItems, setDraftItems] = useState<GarmentItem[] | null>(null);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
 
   // V1.9.1 衣橱卡片快捷修图/洗棚拍图与自动识图弹窗状态
   const [washTarget, setWashTarget] = useState<{
@@ -176,9 +191,20 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
   }, [items]);
 
+  const activeItems = reorderMode && draftItems ? draftItems : items;
+
+  const hasDraftOrderChange = useMemo(() => {
+    if (!reorderMode || !draftItems) return false;
+    if (draftItems.length !== items.length) return true;
+    for (let i = 0; i < draftItems.length; i++) {
+      if (draftItems[i].id !== items[i].id) return true;
+    }
+    return false;
+  }, [reorderMode, draftItems, items]);
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return items.filter((item) => {
+    return activeItems.filter((item) => {
       if (item.isPrivate && !showPrivate && catFilter !== 'innerwear') return false;
       if (catFilter !== 'all' && item.category !== catFilter) return false;
       if (seasonFilter !== 'all' && !item.seasons.includes(seasonFilter)) return false;
@@ -192,7 +218,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
       return true;
     });
   }, [
-    items,
+    activeItems,
     showPrivate,
     catFilter,
     seasonFilter,
@@ -201,6 +227,107 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
     locationFilter,
     search,
   ]);
+
+  const enterReorderMode = () => {
+    setDraftItems([...items]);
+    setDraggedId(null);
+    setDragOverId(null);
+    setReorderMode(true);
+  };
+
+  const cancelReorderMode = () => {
+    setDraftItems(null);
+    setDraggedId(null);
+    setDragOverId(null);
+    setReorderMode(false);
+  };
+
+  /** 将当前可见列表（含筛选态子集）的新顺序安全回填至全局衣橱对应槽位，不打乱未展示单品 */
+  const applyVisibleReorder = (nextVisible: GarmentItem[]) => {
+    const base = draftItems ? [...draftItems] : [...items];
+    const visibleIdSet = new Set(filteredItems.map((x) => x.id));
+    const slotIndices: number[] = [];
+    base.forEach((it, i) => {
+      if (visibleIdSet.has(it.id)) slotIndices.push(i);
+    });
+    if (slotIndices.length !== nextVisible.length) {
+      setDraftItems(nextVisible);
+      return;
+    }
+    slotIndices.forEach((globalIdx, k) => {
+      base[globalIdx] = nextVisible[k];
+    });
+    setDraftItems(base);
+  };
+
+  const moveVisibleItem = (fromIdx: number, toIdx: number) => {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= filteredItems.length ||
+      toIdx >= filteredItems.length
+    ) {
+      return;
+    }
+    const nextVisible = [...filteredItems];
+    const [moved] = nextVisible.splice(fromIdx, 1);
+    nextVisible.splice(toIdx, 0, moved);
+    applyVisibleReorder(nextVisible);
+  };
+
+  const moveVisibleById = (srcId: string, targetId: string) => {
+    if (srcId === targetId) return;
+    const fromIdx = filteredItems.findIndex((x) => x.id === srcId);
+    const toIdx = filteredItems.findIndex((x) => x.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    moveVisibleItem(fromIdx, toIdx);
+  };
+
+  const applySortPreset = (preset: 'category' | 'brand' | 'wear' | 'newest') => {
+    const catRank = new Map<CategoryKey, number>(CATEGORIES.map((c, idx) => [c.key, idx]));
+    const nextVisible = [...filteredItems].sort((a, b) => {
+      if (preset === 'category') {
+        const diff = (catRank.get(a.category) ?? 99) - (catRank.get(b.category) ?? 99);
+        if (diff !== 0) return diff;
+        const brandDiff = (a.brand || '').localeCompare(b.brand || '', 'zh-CN');
+        if (brandDiff !== 0) return brandDiff;
+        return b.createdAt.localeCompare(a.createdAt);
+      }
+      if (preset === 'brand') {
+        const aEmpty = !a.brand || a.brand === '未填品牌';
+        const bEmpty = !b.brand || b.brand === '未填品牌';
+        if (aEmpty !== bEmpty) return aEmpty ? 1 : -1;
+        const brandDiff = (a.brand || '').localeCompare(b.brand || '', 'zh-CN');
+        if (brandDiff !== 0) return brandDiff;
+        return (catRank.get(a.category) ?? 99) - (catRank.get(b.category) ?? 99);
+      }
+      if (preset === 'wear') {
+        const diff = (b.wearCount || 0) - (a.wearCount || 0);
+        if (diff !== 0) return diff;
+        return b.createdAt.localeCompare(a.createdAt);
+      }
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+    applyVisibleReorder(nextVisible);
+  };
+
+  const handleSaveReorder = async () => {
+    if (!draftItems || !hasDraftOrderChange) {
+      cancelReorderMode();
+      return;
+    }
+    setSavingOrder(true);
+    try {
+      await onReorderItems(draftItems, '已保存衣橱排序并同步云端');
+      setReorderMode(false);
+      setDraftItems(null);
+      setDraggedId(null);
+      setDragOverId(null);
+    } finally {
+      setSavingOrder(false);
+    }
+  };
 
   const handleSeed = async () => {
     setSeeding(true);
@@ -233,7 +360,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
           <strong>
             <AnimatedNumber value={dualSideCount} />
           </strong>
-          <span>双面 3D 可翻看</span>
+          <span>正反双面建档</span>
         </SpotlightCard>
         <SpotlightCard className="metric-box">
           <strong>
@@ -254,6 +381,25 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
+
+          {items.length > 1 && (
+            <button
+              type="button"
+              className={`btn btn-sm ${reorderMode ? 'btn-primary' : ''}`}
+              disabled={savingOrder}
+              onClick={() => (reorderMode ? handleSaveReorder() : enterReorderMode())}
+              title={reorderMode ? '保存当前衣橱顺序' : '自定义拖拽或按钮调整首页衣物顺序'}
+            >
+              {savingOrder ? (
+                <Loader2 size={13} className="spin" />
+              ) : reorderMode ? (
+                <Check size={13} />
+              ) : (
+                <ArrowUpDown size={13} />
+              )}
+              <span>{reorderMode ? '保存排序' : '排序'}</span>
+            </button>
+          )}
 
           {/* 移动端精致筛选折叠开关，解放首屏空间 */}
           <button
@@ -418,12 +564,77 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
         )}
       </div>
 
+      {reorderMode && items.length > 1 && (
+        <div className="reorder-banner">
+          <div className="reorder-banner-top">
+            <div className="reorder-banner-hint">
+              <ArrowUpDown size={15} />
+              <span>
+                <strong>排序模式</strong> · 电脑直接拖拽卡片换位，手机点底部 <code>←</code> /{' '}
+                <code>置顶</code> / <code>→</code> 调序
+                {hasAnyFilter ? '（仅重排当前筛选可见单品）' : ''}
+              </span>
+            </div>
+            <div className="reorder-banner-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={savingOrder}
+                onClick={cancelReorderMode}
+              >
+                <RotateCcw size={13} /> 撤销
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={savingOrder}
+                onClick={handleSaveReorder}
+              >
+                {savingOrder ? <Loader2 size={13} className="spin" /> : <Check size={13} />}
+                <span>{hasDraftOrderChange ? '完成并保存' : '退出排序'}</span>
+              </button>
+            </div>
+          </div>
+          <div className="reorder-presets-row">
+            <span className="muted-xs">一键归组：</span>
+            <button
+              type="button"
+              className="mini-pill"
+              onClick={() => applySortPreset('category')}
+            >
+              按品类归组
+            </button>
+            <button
+              type="button"
+              className="mini-pill"
+              onClick={() => applySortPreset('brand')}
+            >
+              按品牌归组
+            </button>
+            <button
+              type="button"
+              className="mini-pill"
+              onClick={() => applySortPreset('wear')}
+            >
+              穿次优先
+            </button>
+            <button
+              type="button"
+              className="mini-pill"
+              onClick={() => applySortPreset('newest')}
+            >
+              最新入库
+            </button>
+          </div>
+        </div>
+      )}
+
       {items.length === 0 ? (
         <SpotlightCard className="hero-empty-state">
           <div className="hero-empty-badge">ATELIER WARDROBE & INVENTORY</div>
-          <h2 className="editorial-heading">全衣物管理 + 3D 立体穿搭助手</h2>
+          <h2 className="editorial-heading">全衣物管理 + AI 实穿穿搭助手</h2>
           <p>
-            把外套、短袖、裤装、袜子、围巾、帽子、鞋包乃至内衣统统收纳进云端衣橱。记录每件衣物的存放位置、待洗/换季状态和穿次，并在 3D 旋转台自由叠穿。
+            把外套、短袖、裤装、袜子、围巾、帽子、鞋包乃至内衣统统收纳进云端衣橱。记录每件衣物的存放位置、待洗/换季状态和穿次，并在 AI 试穿工坊自由叠穿生成真实试穿大片。
           </p>
           <div className="hero-empty-actions">
             <motion.button
@@ -478,6 +689,9 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                 (j.status === 'pending' || j.status === 'running')
             );
 
+            const isDragging = reorderMode && draggedId === item.id;
+            const isDragOver = reorderMode && dragOverId === item.id && draggedId !== item.id;
+
             return (
               <motion.article
                 key={item.id}
@@ -486,14 +700,49 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.92 }}
                 transition={{
-                  duration: 0.28,
-                  delay: Math.min(idx, 10) * 0.025,
+                  duration: 0.25,
+                  delay: reorderMode ? 0 : Math.min(idx, 10) * 0.025,
                   ease: EASE_EDITORIAL,
                 }}
-                className={`garment-card ${!isInCloset ? 'card-not-ready' : ''}`}
+                className={`garment-card ${!isInCloset ? 'card-not-ready' : ''} ${
+                  reorderMode ? 'is-reordering' : ''
+                } ${isDragging ? 'is-dragging' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
               >
+                <div
+                  className="garment-card-drag-shell"
+                  draggable={reorderMode}
+                  onDragStart={(e) => {
+                    if (!reorderMode) return;
+                    setDraggedId(item.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', item.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!reorderMode) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverId !== item.id) setDragOverId(item.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverId === item.id) setDragOverId(null);
+                  }}
+                  onDrop={(e) => {
+                    if (!reorderMode) return;
+                    e.preventDefault();
+                    const srcId = draggedId || e.dataTransfer.getData('text/plain');
+                    if (srcId && srcId !== item.id) {
+                      moveVisibleById(srcId, item.id);
+                    }
+                    setDraggedId(null);
+                    setDragOverId(null);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedId(null);
+                    setDragOverId(null);
+                  }}
+                >
                 <div className="garment-card-visual">
-                  {/* 3D 实体双面翻转容器 */}
+                  {/* 正反面双面翻转容器 */}
                   <div className={`flip-card-inner ${isFlipped ? 'is-flipped' : ''}`}>
                     <div className="flip-face flip-front">
                       <GarmentImage
@@ -550,14 +799,19 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                     </span>
                   ) : null}
 
-                  {item.backImageId ? (
+                  {reorderMode ? (
+                    <span className="reorder-rank-pill" title="按住拖拽调整顺序">
+                      <GripVertical size={11} />
+                      <span>#{idx + 1}</span>
+                    </span>
+                  ) : item.backImageId ? (
                     <button
                       type="button"
                       className={`flip-pill ${isFlipped ? 'active' : ''}`}
                       onClick={() =>
                         setFlippedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
                       }
-                      title="3D 翻转查看正反面"
+                      title="翻转查看正反面"
                     >
                       <FlipHorizontal2 size={12} />
                       <span>{isFlipped ? '背面' : '正面'}</span>
@@ -567,7 +821,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                       type="button"
                       className="flip-pill subtle"
                       onClick={() => onEdit(item, 'back')}
-                      title="补充背面图用于 3D 背面展示"
+                      title="补充背面图，AI 双视角试穿更真实"
                     >
                       +背面
                     </button>
@@ -600,15 +854,49 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                   </div>
                 </div>
 
+                {reorderMode ? (
+                  <div className="reorder-card-actions">
+                    <button
+                      type="button"
+                      className="reorder-act-btn"
+                      disabled={idx === 0}
+                      onClick={() => moveVisibleItem(idx, idx - 1)}
+                      title="向前移动一位"
+                    >
+                      <ArrowLeft size={13} />
+                      <span>前移</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="reorder-act-btn accent"
+                      disabled={idx === 0}
+                      onClick={() => moveVisibleItem(idx, 0)}
+                      title="直接置顶到最前"
+                    >
+                      <ArrowUpToLine size={13} />
+                      <span>置顶</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="reorder-act-btn"
+                      disabled={idx === filteredItems.length - 1}
+                      onClick={() => moveVisibleItem(idx, idx + 1)}
+                      title="向后移动一位"
+                    >
+                      <span>后移</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+                ) : (
                 <div className="garment-card-actions">
                   {!item.isPrivate && item.category !== 'innerwear' && (
                     <button
                       type="button"
                       className="card-act-btn primary"
-                      onClick={() => onTryOn3D(item)}
-                      title="穿上 3D 旋转台"
+                      onClick={() => onTryOn(item)}
+                      title="加入 AI 试穿工坊叠穿"
                     >
-                      <Box size={13} /> 试穿
+                      <Layers size={13} /> 试穿
                     </button>
                   )}
                   <button
@@ -673,6 +961,8 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                   >
                     <Trash2 size={13} />
                   </button>
+                </div>
+                )}
                 </div>
               </motion.article>
             );

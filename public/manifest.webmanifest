@@ -1,7 +1,7 @@
 {
   "name": "Atelier · 智能电子衣橱",
   "short_name": "Atelier衣橱",
-  "description": "拍照与官方图一键抠图、正反面入库、3D旋转试衣台与智能穿搭助手",
+  "description": "拍照与搜官图一键抠图、正反面入库、自由叠穿与 AI 实穿穿搭助手",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F7F5F0",

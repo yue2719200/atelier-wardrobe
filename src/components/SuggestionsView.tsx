@@ -286,7 +286,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     className="btn btn-primary btn-block"
                     onClick={() => onApplySlotsToStudio(sug.slots)}
                   >
-                    <Box size={15} /> 上 3D 旋转台试穿
+                    <Box size={15} /> 上穿搭工坊试穿
                   </button>
                 </div>
               );
@@ -305,7 +305,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
         </div>
         {wearLogs.length === 0 ? (
           <div className="empty-card">
-            <p>在「3D 试衣与穿搭」中点击「记今日穿着」，这里会自动按日期记录你的每日穿衣档案与气温。</p>
+            <p>在「AI 试穿穿搭」中点击「记今日穿着」，这里会自动按日期记录你的每日穿衣档案与气温。</p>
           </div>
         ) : (
           <div className="suggestion-grid">
@@ -342,7 +342,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                     className="btn btn-block"
                     onClick={() => onApplySlotsToStudio(log.slots)}
                   >
-                    <Box size={15} /> 复穿这套上 3D 台
+                    <Box size={15} /> 复穿这套去试穿
                   </button>
                 </div>
               );
@@ -358,7 +358,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
         </div>
         {outfits.length === 0 ? (
           <div className="empty-card">
-            <p>在「3D 试衣与穿搭」中搭好满意的造型后点击「保存穿搭」，这里会沉淀你的专属 Lookbook，并可一键派给电脑 Antigravity 画真实试穿大片。</p>
+            <p>在「AI 试穿穿搭」中搭好满意的造型后点击「保存穿搭」，这里会沉淀你的专属 Lookbook，并可一键派给电脑 Antigravity 画真实试穿大片。</p>
           </div>
         ) : (
           <div className="suggestion-grid">
@@ -459,7 +459,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                       className="btn btn-sm"
                       onClick={() => onApplySlotsToStudio(outfit.slots, outfit)}
                     >
-                      <Box size={14} /> 上 3D 台
+                      <Box size={14} /> 载入试穿
                     </button>
                     {mode === 'cloud' && (
                       activeJob ? (

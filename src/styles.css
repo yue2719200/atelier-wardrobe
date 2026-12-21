@@ -4864,3 +4864,214 @@ html[data-theme='dark'] .hero-empty-state {
     flex-direction: column;
   }
 }
+
+/* ==================== V2.0 首页衣橱自定义排序模式（桌面拖拽 + 手机按钮） ==================== */
+.reorder-banner {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 9%, var(--surface)) 0%,
+    var(--surface) 100%
+  );
+  border: 1.5px solid color-mix(in srgb, var(--accent) 52%, var(--border));
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reorder-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.reorder-banner-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+  flex: 1 1 260px;
+}
+
+.reorder-banner-hint svg {
+  color: var(--accent-deep);
+  flex-shrink: 0;
+}
+
+.reorder-banner-hint code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.reorder-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.reorder-presets-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.garment-card-drag-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.garment-card.is-reordering {
+  cursor: grab;
+  user-select: none;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.garment-card.is-reordering:active {
+  cursor: grabbing;
+}
+
+.garment-card.is-dragging {
+  opacity: 0.42;
+  transform: scale(0.97);
+}
+
+.garment-card.is-drag-over {
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.reorder-rank-pill {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 8px 3px 5px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: var(--shadow-sm);
+}
+
+.reorder-card-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+  background: var(--surface-alt);
+  margin-top: auto;
+}
+
+.reorder-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 4px;
+  min-height: 36px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.reorder-act-btn:last-child {
+  border-right: none;
+}
+
+.reorder-act-btn:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.reorder-act-btn.accent:not(:disabled) {
+  color: var(--accent-deep);
+}
+
+.reorder-act-btn:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
+}
+
+@media (max-width: 780px) {
+  .reorder-banner {
+    padding: 10px 11px;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .reorder-banner-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .reorder-banner-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+  }
+
+  .reorder-banner-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .reorder-presets-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .reorder-presets-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .reorder-presets-row > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .reorder-rank-pill {
+    top: 7px;
+    right: 7px;
+    padding: 2px 6px 2px 4px;
+    font-size: 10px;
+  }
+
+  .reorder-act-btn {
+    padding: 8px 2px;
+    font-size: 10.5px;
+    gap: 2px;
+  }
+}
