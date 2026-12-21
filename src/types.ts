@@ -216,6 +216,8 @@ export interface CloudRenderJob {
   garmentId?: string;
   garmentName?: string;
   garmentSide?: 'front' | 'back';
+  /** 随单直传原图 ID，彻底规避新建衣物瞬间点洗图撞 Cloudflare KV 最终一致性延迟 */
+  sourceImageId?: string;
   /** 洗图时是否顺手由 Antigravity 自动识别并填充品牌/颜色/品类/季节/材质 */
   autoFillMeta?: boolean;
 }

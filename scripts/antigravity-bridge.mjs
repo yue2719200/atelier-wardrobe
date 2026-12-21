@@ -324,8 +324,8 @@ async function pollOnce(cfg, { dryRun = false } = {}) {
     return data;
   }
 
-  // Step 2: 唤起纯本地免联网 Antigravity 会话生图并写 result.json
-  const prompt = buildMailboxPrompt(manifest);
+  // Step 2: 优先使用 tryon-job-cli.mjs 热生成的最新 mailboxPrompt（升级提示词永免重启守护进程）
+  const prompt = manifest.mailboxPrompt || buildMailboxPrompt(manifest);
   activeJobId = job.id;
   busyUntilMs = Date.now() + DISPATCH_COOLDOWN_MS;
 

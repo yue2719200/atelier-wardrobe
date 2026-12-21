@@ -533,15 +533,76 @@ async function cmdPull(cfg, jobId) {
         : null;
       downloadedFiles.items.push({ slot: tag, name: item.name, brand: item.brand, front, back });
     }
-  } else if (payload.job.kind === 'garment_wash' && payload.garment) {
+  } else if (payload.job.kind === 'garment_wash') {
     const imgId =
-      payload.job.garmentSide === 'back' && payload.garment.backImageId
+      payload.sourceImageId ||
+      payload.job.sourceImageId ||
+      (payload.job.garmentSide === 'back' && payload.garment?.backImageId
         ? payload.garment.backImageId
-        : payload.garment.frontImageId;
+        : payload.garment?.frontImageId);
     downloadedFiles.source = await downloadImg(imgId, 'source_garment');
   }
 
   const suggestedPrompt = buildSuggestedPrompt(payload, downloadedFiles);
+  const resultFilePath = path.join(workDir, 'result.json');
+  const normWork = String(workDir).replace(/\\/g, '/');
+  const normManifest = `${normWork}/job.json`;
+  const normResult = String(resultFilePath).replace(/\\/g, '/');
+  const job = payload.job;
+  const titleHint =
+    job.kind === 'garment_wash'
+      ? `单件棚拍白底洗图（${job.garmentName || job.garmentId}）`
+      : `整套 AI 真实试穿大片（${job.outfitName || job.outfitId || job.id}）`;
+
+  const refPaths = [];
+  if (downloadedFiles.avatar) refPaths.push(`- 本人全身参考照: ${String(downloadedFiles.avatar).replace(/\\/g, '/')}`);
+  if (downloadedFiles.source) refPaths.push(`- 待洗单品原图: ${String(downloadedFiles.source).replace(/\\/g, '/')}`);
+  for (const it of downloadedFiles.items) {
+    if (it.front) refPaths.push(`- [${it.slot}] ${it.name} 正面图: ${String(it.front).replace(/\\/g, '/')}`);
+    if (it.back) refPaths.push(`- [${it.slot}] ${it.name} 背面图: ${String(it.back).replace(/\\/g, '/')}`);
+  }
+
+  const autoMetaBlock =
+    job.kind === 'garment_wash' && job.autoFillMeta !== false
+      ? [
+          `   - **同时必须根据你看到的衣服原图，识别并附带 autoMeta 对象到 result.json 中，用于自动填写衣橱档案**（不可乱猜未看到的品牌，若能从 Logo/领标/特征明确认出请优先使用以下官方标准品牌名）：`,
+          `     * 常见标准品牌名：Ralph Lauren 拉夫劳伦 | Lacoste 鳄鱼 | 始祖鸟 Arc’teryx | DESCENTE 迪桑特 | LOEWE 罗意威 | Dior 迪奥 | Thom Browne | Tommy Hilfiger | Maison Margiela 马吉拉 | Moncler 盟可睐 | Canada Goose 加拿大鹅 | Burberry 博柏利 | GUCCI 古驰 | PRADA 普拉达 | Louis Vuitton 路易威登 | Balenciaga 巴黎世家 | Bottega Veneta 葆蝶家 | Stone Island 石头岛 | Acne Studios | AMI Paris | Nike | Adidas | New Balance | Lululemon | 优衣库 Uniqlo | MUJI 无印良品 | COS | Theory | Massimo Dutti | 北面 The North Face | Patagonia 巴塔哥尼亚 | Salomon 萨洛蒙 | Carhartt WIP`,
+          `     * category 仅限：outerwear | top | bottom | socks | shoes | scarf_hat | bag_acc | innerwear`,
+          `     * colorName/colorHex 请选最贴近项：曜石黑(#1C1C1E) / 炭灰(#4B5056) / 浅灰(#A5AAB0) / 纯净白(#F4F4F2) / 奶油米白(#EAE2D3) / 卡其燕麦(#C6B092) / 焦糖棕(#7B4F35) / 海军蓝(#22334C) / 牛仔蓝(#4A6FA5) / 雾霾浅蓝(#8FAEC7) / 军绿/橄榄(#4F5D46) / 松石绿(#2D6A5B) / 酒红(#7C2634) / 正红/橘红(#C84337) / 柔雾粉(#DBA6AE) / 姜黄(#D4A13B) / 薰衣草紫(#7A6B9C)`,
+          `     * seasons 元素仅限：spring | summer | autumn | winter；tempRange 元素仅限：freezing | cool | mild | hot；thickness 仅限：thin | medium | thick；styles 元素仅限：minimal | commute | casual | sport | street | outdoor | vintage`,
+          `     * result.json 示例：`,
+          `       {"imagePath": "<绝对路径>", "caption": "已去吊牌并洗成棚拍白底图", "autoMeta": {"name": "海军蓝 Ralph Lauren 牛津纺长袖衬衫", "category": "top", "subCategory": "衬衫", "brand": "Ralph Lauren 拉夫劳伦", "colorName": "海军蓝", "colorHex": "#22334C", "seasons": ["spring", "autumn"], "tempRange": ["cool", "mild"], "thickness": "thin", "material": "纯棉", "styles": ["commute", "casual"]}}`,
+        ]
+      : [
+          `   {"imagePath": "<image-generator返回的完整绝对路径>", "caption": "一句话中文成图说明"}`,
+        ];
+
+  const mailboxPrompt = [
+    `【无人值守预先授权 · Atelier 云端自动画图（纯本地免联网模式）】`,
+    `本任务已获主人预先授权自动执行，严禁停在人工确认步，也**严禁运行任何 shell/terminal 联网命令**（所有衣物图已由本机守护进程提前下载到本地磁盘，结果写完 JSON 后由守护进程自动上传云端）。`,
+    `任务 ID：${job.id}｜类型：${titleHint}`,
+    job.customNote ? `用户明确修图/穿法要求：${job.customNote}` : '',
+    ``,
+    `已准备好的本地参考图片：`,
+    ...(refPaths.length ? refPaths : [`- 请查看 ${normManifest}`]),
+    ``,
+    `请严格按以下 3 步纯本地连续完成：`,
+    `1. 用 read_file 查看上述已下载的本地衣物/本人参考图（以及按需查看 ${normManifest}），准确识别每件衣物的真实品牌（含刺绣Logo/领标）、颜色、面料、品类、廓形与细节。`,
+    `2. 调用内置 image-generator 子智能体（invoke_subagent，TypeName="image-generator"）生成高清图片：`,
+    `   - 结合你刚看到的真实图片细节与下方参考英文提示词，写出极其准确详尽的视觉提示词；`,
+    `   - ${job.kind === 'garment_wash' ? '本次为单件棚拍洗图/修图：必须严格执行用户的修图要求（如去吊牌/去挂绳/去衣架/去水印/拉平下摆/补全残缺），生成纯白背景 (#FFFFFF)、无衣架无吊牌无人体的 3D 隐形模特（Ghost Mannequin）棚拍商品图，居中留白，无任何文字水印。' : '本次为整套真实试穿大片：必须生成真实人体自然穿着、多层次叠穿分明（领口/衣襟/下摆/袖口自然错落与真实压叠阴影）的高定杂志写实大片，无任何文字水印。'}`,
+    `   - 等待 image-generator 返回生成的本地图片绝对路径。`,
+    `3. 拿到图片路径后，立刻用 write_file（Overwrite=true）写入交接文件 ${normResult}，内容为严格 JSON：`,
+    ...autoMetaBlock,
+    `   （若因异常未能生成图片，请写入 {"error": "<简明中文原因>"}。）`,
+    `4. 写完 ${normResult} 后直接回复一句中文简报即可（本机守护进程会在 2 秒内自动压缩/精抠并回传云端，不要改代码也不要写 context 日志）。`,
+    ``,
+    `--- 参考生图提示词 (suggestedPrompt) ---`,
+    suggestedPrompt || '',
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
+
   const manifest = {
     job: payload.job,
     outfit: payload.outfit || null,
@@ -549,8 +610,9 @@ async function cmdPull(cfg, jobId) {
     preferences: payload.preferences || {},
     downloadedFiles,
     suggestedPrompt,
+    mailboxPrompt,
     workDir,
-    resultFilePath: path.join(workDir, 'result.json'),
+    resultFilePath,
   };
   const manifestPath = path.join(workDir, 'job.json');
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');

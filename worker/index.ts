@@ -62,6 +62,7 @@ interface RenderJob {
   garmentId?: string;
   garmentName?: string;
   garmentSide?: 'front' | 'back';
+  sourceImageId?: string;
   autoFillMeta?: boolean;
 }
 
@@ -613,11 +614,28 @@ export default {
               },
             });
           } else {
-            const garment = allItems.find((it) => it.id === claimed.garmentId) || null;
+            const foundGarment = allItems.find((it) => it.id === claimed.garmentId) || null;
+            const fallbackGarment =
+              !foundGarment && claimed.sourceImageId
+                ? {
+                    id: claimed.garmentId,
+                    name: claimed.garmentName || '待修衣物',
+                    frontImageId: claimed.garmentSide === 'back' ? '' : claimed.sourceImageId,
+                    backImageId: claimed.garmentSide === 'back' ? claimed.sourceImageId : undefined,
+                  }
+                : null;
+            const garment = foundGarment || fallbackGarment;
+            const resolvedSourceImageId =
+              claimed.sourceImageId ||
+              (claimed.garmentSide === 'back' && garment?.backImageId
+                ? garment.backImageId
+                : garment?.frontImageId) ||
+              null;
             return json({
               ok: true,
               job: claimed,
               garment,
+              sourceImageId: resolvedSourceImageId,
               preferences: {
                 bodyShape: prefs.bodyShape || 'standard',
               },
@@ -1039,6 +1057,7 @@ export default {
           garmentId?: string;
           garmentName?: string;
           garmentSide?: 'front' | 'back';
+          sourceImageId?: string;
           autoFillMeta?: boolean;
         } | null;
 
@@ -1087,6 +1106,10 @@ export default {
           garmentId: body?.garmentId,
           garmentName: body?.garmentName ? String(body.garmentName).slice(0, 80) : undefined,
           garmentSide: body?.garmentSide === 'back' ? 'back' : 'front',
+          sourceImageId:
+            typeof body?.sourceImageId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(body.sourceImageId)
+              ? body.sourceImageId
+              : undefined,
           autoFillMeta: kind === 'garment_wash' ? body?.autoFillMeta !== false : undefined,
         };
         await saveRenderQueue(env, [newJob, ...jobs]);

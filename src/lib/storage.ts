@@ -499,6 +499,7 @@ export interface EnqueueRenderJobInput {
   garmentId?: string;
   garmentName?: string;
   garmentSide?: 'front' | 'back';
+  sourceImageId?: string;
   autoFillMeta?: boolean;
 }
 

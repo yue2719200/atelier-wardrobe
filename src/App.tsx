@@ -724,11 +724,14 @@ export const App: React.FC = () => {
       showToast('请先切换到 Cloudflare 云同步模式再派单洗图');
       return;
     }
+    const sourceImageId =
+      side === 'back' && item.backImageId ? item.backImageId : item.frontImageId;
     const res = await enqueueRenderJob({
       kind: 'garment_wash',
       garmentId: item.id,
       garmentName: `${item.name}(${side === 'back' ? '背面' : '正面'})`,
       garmentSide: side,
+      sourceImageId,
       customNote: opts?.customNote,
       autoFillMeta: opts?.autoFillMeta !== false,
     });
