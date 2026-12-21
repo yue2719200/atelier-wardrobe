@@ -83,6 +83,8 @@ export interface CanvasPlacement {
 
 export interface OutfitSlots {
   outerwear?: string;
+  /** V1.8 中层叠穿槽位（衬衫 / 针织 / 卫衣 / 马甲 / 轻薄开衫） */
+  midlayer?: string;
   top?: string;
   bottom?: string;
   socks?: string;
@@ -220,6 +222,17 @@ export interface RenderJobsResponse {
   bridgeConfigured: boolean;
   bridgeOnline: boolean;
   lastSeenAt: string | null;
+}
+
+export type GarmentSearchMode = 'studio' | 'flatlay' | 'back' | 'all';
+
+export interface GarmentSearchCandidate {
+  title: string;
+  imageUrl: string;
+  thumbUrl: string;
+  sourceHost: string;
+  width?: number;
+  height?: number;
 }
 
 export interface OutfitSuggestion {

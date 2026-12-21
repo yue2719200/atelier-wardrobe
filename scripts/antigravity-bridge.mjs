@@ -1,13 +1,13 @@
 /**
- * Atelier 云端画图桥接守护进程（Antigravity Sidecar）
- * - 每 15 秒低功耗轮询 Cloudflare Worker `/api/bridge/poll`（空闲期 0 KV 写）
- * - 检测到待画任务（整套真实试穿大片 / 单件高定棚拍白底洗图）后自动认领并唤起 Antigravity 会话
- * - 支持 `--once` 单次检测验证模式
+ * Atelier 云端画图桥接守护进程（Antigravity Sidecar · 本地信箱零沙盒网络架构）
+ * - 全部网络 I/O（轮询、认领、下载参考图、Chrome 压缩/精抠、回传 KV）均由本机非沙盒守护进程完成
+ * - 被唤起的 Antigravity 会话零终端命令、零网络请求：仅纯本地 read_file → image-generator → write_file(result.json)
+ * - 守护进程每 2 秒扫描 .tryon-work/<jobId>/result.json 自动完成压缩回传与清理
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -15,10 +15,11 @@ const __dirname = path.dirname(__filename);
 
 const LOG_FILE = path.join(__dirname, 'bridge.log');
 const MAX_LOG_BYTES = 512 * 1024;
-const DISPATCH_COOLDOWN_MS = 6 * 60 * 1000; // 单任务最长串行等待 6 分钟，避免重入
+const DISPATCH_COOLDOWN_MS = 6 * 60 * 1000;
 
 let busyUntilMs = 0;
 let activeJobId = null;
+const processingResults = new Set();
 
 function log(level, msg) {
   const line = `${new Date().toISOString()} [${level}] ${msg}`;
@@ -30,7 +31,7 @@ function log(level, msg) {
       fs.appendFileSync(LOG_FILE, `${line}\n`, 'utf8');
     }
   } catch {
-    // ignore log write errors
+    // ignore
   }
 }
 
@@ -60,37 +61,75 @@ function loadConfig() {
   throw new Error('未找到 bridge.config.json，无法启动 Atelier 云端画图桥接。');
 }
 
-function buildAutonomousPrompt(job, workspaceDir) {
-  const normalizedWs = workspaceDir.replace(/\\/g, '/');
+function runCli(cfg, args, timeoutMs = 90000) {
+  const cliPath = path.join(cfg.workspaceDir, 'scripts', 'tryon-job-cli.mjs');
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [cliPath, ...args],
+      {
+        cwd: cfg.workspaceDir,
+        env: { ...process.env, ATELIER_BRIDGE_CONFIG: cfg.configPath },
+        timeout: timeoutMs,
+        windowsHide: true,
+        maxBuffer: 4 * 1024 * 1024,
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          reject(new Error((stderr || stdout || err.message || String(err)).trim().slice(0, 400)));
+          return;
+        }
+        resolve(stdout.trim());
+      }
+    );
+  });
+}
+
+function buildMailboxPrompt(manifest) {
+  const { job, workDir, resultFilePath, downloadedFiles, suggestedPrompt } = manifest;
+  const normWork = String(workDir).replace(/\\/g, '/');
+  const normManifest = `${normWork}/job.json`;
+  const normResult = String(resultFilePath || `${normWork}/result.json`).replace(/\\/g, '/');
   const titleHint =
     job.kind === 'garment_wash'
       ? `单件棚拍白底洗图（${job.garmentName || job.garmentId}）`
       : `整套 AI 真实试穿大片（${job.outfitName || job.outfitId || job.id}）`;
 
+  const refPaths = [];
+  if (downloadedFiles?.avatar) refPaths.push(`- 本人全身参考照: ${String(downloadedFiles.avatar).replace(/\\/g, '/')}`);
+  if (downloadedFiles?.source) refPaths.push(`- 待洗单品原图: ${String(downloadedFiles.source).replace(/\\/g, '/')}`);
+  if (Array.isArray(downloadedFiles?.items)) {
+    for (const it of downloadedFiles.items) {
+      if (it.front) refPaths.push(`- [${it.slot}] ${it.name} 正面图: ${String(it.front).replace(/\\/g, '/')}`);
+      if (it.back) refPaths.push(`- [${it.slot}] ${it.name} 背面图: ${String(it.back).replace(/\\/g, '/')}`);
+    }
+  }
+
   return [
-    `【无人值守预先授权 · Atelier 云端自动画图】`,
-    `本任务已获主人预先授权全自动执行，严禁停在人工确认步，必须连续完成拉单、生图与回传云端。`,
+    `【无人值守预先授权 · Atelier 云端自动画图（纯本地免联网模式）】`,
+    `本任务已获主人预先授权自动执行，严禁停在人工确认步，也**严禁运行任何 shell/terminal 联网命令**（所有衣物图已由本机守护进程提前下载到本地磁盘，结果写完 JSON 后由守护进程自动上传云端）。`,
     `任务 ID：${job.id}｜类型：${titleHint}`,
-    `工作目录：${normalizedWs}`,
     ``,
-    `请严格按以下 4 步连续执行：`,
-    `1. 在工作目录直接运行命令（不要加 cd 或分号串联）：`,
-    `   node scripts/tryon-job-cli.mjs pull ${job.id}`,
-    `2. 查看上一步输出（或读取 ${normalizedWs}/.tryon-work/${job.id}/job.json）获取 downloadedFiles 中每张衣物/本人参考图的本地路径与 suggestedPrompt。`,
-    `   - 请用 read_file 查看下载好的衣物参考图（以及可选的本人参考照），准确提取衣服真实颜色、面料质感、版型轮廓、领口/袖口/图案与品牌标志细节。`,
-    `3. 调用内置 image-generator 子智能体（invoke_subagent，TypeName="image-generator"）绘制高清图片：`,
-    `   - 将 suggestedPrompt 与你刚才看图提取的真实细节融合为极其精准的英文视觉提示词，严格还原每一件单品（不可擅自更换衣服颜色或版型）。`,
-    `   - ${job.kind === 'garment_wash' ? '注意本次是单件棚拍洗图：必须生成纯白背景 (#FFFFFF)、无衣架无人体的 3D 隐形模特（Ghost Mannequin）棚拍单品图，居中留白，无任何文字水印。' : '注意本次是整套真实试穿大片：必须生成真实人体自然穿着、布料贴合与自然褶皱的杂志级写实人像大片，无任何文字水印。'}`,
+    `已准备好的本地参考图片：`,
+    ...(refPaths.length ? refPaths : [`- 请查看 ${normManifest}`]),
+    ``,
+    `请严格按以下 3 步纯本地连续完成：`,
+    `1. 用 read_file 查看上述已下载的本地衣物/本人参考图（以及按需查看 ${normManifest}），准确识别每件衣物的真实颜色、面料、廓形、图案、品牌标志与叠穿层次细节。`,
+    `2. 调用内置 image-generator 子智能体（invoke_subagent，TypeName="image-generator"）生成高清图片：`,
+    `   - 结合你刚看到的真实图片细节与下方参考英文提示词，写出极其准确详尽的视觉提示词；`,
+    `   - ${job.kind === 'garment_wash' ? '本次为单件棚拍洗图：必须生成纯白背景 (#FFFFFF)、无衣架无人体的 3D 隐形模特（Ghost Mannequin）平拍/立体棚拍商品官图，居中留白，无任何文字水印。' : '本次为整套真实试穿大片：必须生成真实人体自然穿着、多层次叠穿分明（领口/衣襟/下摆/袖口自然错落与真实压叠阴影）的高定杂志写实大片，无任何文字水印。'}`,
     `   - 等待 image-generator 返回生成的本地图片绝对路径。`,
-    `4. 拿到生成图片路径后，立刻在工作目录直接运行命令把成图压缩/抠图并自动写回 Cloudflare KV：`,
-    `   node scripts/tryon-job-cli.mjs complete ${job.id} "<image-generator返回的绝对路径>"`,
-    `   - 若生图或任一步骤失败，必须运行：node scripts/tryon-job-cli.mjs fail ${job.id} "<简明失败原因>"`,
-    `5. 完成后输出一句中文简报即可（无需改代码或写 context 日志）。`,
+    `3. 拿到图片路径后，立刻用 write_file（Overwrite=true）写入交接文件 ${normResult}，内容为严格 JSON：`,
+    `   {"imagePath": "<image-generator返回的完整绝对路径>", "caption": "一句话中文成图说明"}`,
+    `   （若因异常未能生成图片，请写入 {"error": "<简明中文原因>"}。）`,
+    `4. 写完 ${normResult} 后直接回复一句中文简报即可（本机守护进程会在 2 秒内自动压缩/精抠并回传云端，不要改代码也不要写 context 日志）。`,
+    ``,
+    `--- 参考生图提示词 (suggestedPrompt) ---`,
+    suggestedPrompt || '',
   ].join('\n');
 }
 
 async function triggerAntigravityConversation(job, prompt) {
-  // 方案 1（优先）：官方 Sidecar 注入的 ANTIGRAVITY_AGENTAPI_EXE，自动继承 sidecar.json agent_permissions
   const agentapiExe = String(process.env.ANTIGRAVITY_AGENTAPI_EXE || '').trim();
   if (agentapiExe && fs.existsSync(agentapiExe)) {
     return await new Promise((resolve, reject) => {
@@ -105,7 +144,7 @@ async function triggerAntigravityConversation(job, prompt) {
       child.on('error', reject);
       child.on('close', (code) => {
         if (code === 0) {
-          resolve({ via: 'agentapi', output: out.trim().slice(0, 240) });
+          resolve({ via: 'agentapi', output: out.trim().slice(0, 220) });
         } else {
           reject(new Error(`agentapi exited ${code}: ${(err || out).trim().slice(0, 300)}`));
         }
@@ -113,7 +152,6 @@ async function triggerAntigravityConversation(job, prompt) {
     });
   }
 
-  // 方案 2（降级）：官方 ConversationService Connect HTTP+JSON
   const lsAddr = String(process.env.ANTIGRAVITY_LS_ADDRESS || '').trim();
   const csrf = String(process.env.ANTIGRAVITY_CSRF_TOKEN || '').trim();
   if (lsAddr && csrf) {
@@ -139,7 +177,7 @@ async function triggerAntigravityConversation(job, prompt) {
     if (!res.ok) {
       throw new Error(`ConversationService HTTP ${res.status}: ${text.slice(0, 300)}`);
     }
-    return { via: 'ConversationService', output: text.slice(0, 240) };
+    return { via: 'ConversationService', output: text.slice(0, 220) };
   }
 
   throw new Error(
@@ -147,14 +185,74 @@ async function triggerAntigravityConversation(job, prompt) {
   );
 }
 
+/** 每 2 秒纯本地扫描 .tryon-work/<jobId>/result.json 并自动压缩回传云端 */
+async function scanLocalResults(cfg) {
+  const workRoot = path.join(cfg.workspaceDir, '.tryon-work');
+  if (!fs.existsSync(workRoot)) return;
+  const entries = fs.readdirSync(workRoot, { withFileTypes: true });
+  for (const ent of entries) {
+    if (!ent.isDirectory()) continue;
+    const jobId = ent.name;
+    if (processingResults.has(jobId)) continue;
+    const resFile = path.join(workRoot, jobId, 'result.json');
+    if (!fs.existsSync(resFile)) continue;
+
+    let parsed = null;
+    try {
+      const raw = fs.readFileSync(resFile, 'utf8').trim();
+      if (!raw) continue;
+      parsed = JSON.parse(raw);
+    } catch {
+      // 文件可能正在写入中，2 秒后再试
+      continue;
+    }
+
+    processingResults.add(jobId);
+    try {
+      if (parsed.error) {
+        log('WARN', `收到本地失败回执 ${jobId}: ${parsed.error}`);
+        await runCli(cfg, ['fail', jobId, String(parsed.error)]);
+      } else if (parsed.imagePath) {
+        if (!fs.existsSync(parsed.imagePath)) {
+          log('WARN', `结果图片路径暂不存在 (${jobId}): ${parsed.imagePath}`);
+          await runCli(cfg, ['fail', jobId, `生成图片路径不存在：${parsed.imagePath}`]);
+        } else {
+          log('INFO', `收到本地成图回执 ${jobId} -> ${parsed.imagePath}，开始压缩/精抠并回传云端…`);
+          const args = ['complete', jobId, String(parsed.imagePath)];
+          if (parsed.caption) args.push(String(parsed.caption));
+          const out = await runCli(cfg, args, 120000);
+          log('INFO', `回传云端成功 (${jobId}): ${out}`);
+        }
+      }
+      if (activeJobId === jobId) {
+        activeJobId = null;
+        busyUntilMs = 0;
+      }
+    } catch (err) {
+      log('ERROR', `处理本地回执失败 (${jobId}): ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      processingResults.delete(jobId);
+    }
+  }
+}
+
 async function pollOnce(cfg, { dryRun = false } = {}) {
-  const res = await fetch(`${cfg.apiBase}/api/bridge/poll`, {
-    method: 'GET',
-    headers: {
-      'X-Bridge-Token': cfg.bridgeToken,
-      'X-Bridge-Host': os.hostname(),
-    },
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  let res;
+  try {
+    res = await fetch(`${cfg.apiBase}/api/bridge/poll`, {
+      method: 'GET',
+      headers: {
+        'X-Bridge-Token': cfg.bridgeToken,
+        'X-Bridge-Host': os.hostname(),
+        ...(dryRun ? { 'X-Bridge-DryRun': '1' } : {}),
+      },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(`poll HTTP ${res.status}: ${data.error || 'unknown'}`);
@@ -168,7 +266,6 @@ async function pollOnce(cfg, { dryRun = false } = {}) {
     return data;
   }
 
-  // 若云端已无 running 任务，释放本地忙碌锁
   if ((data.runningCount || 0) === 0 && activeJobId) {
     activeJobId = null;
     busyUntilMs = 0;
@@ -182,46 +279,35 @@ async function pollOnce(cfg, { dryRun = false } = {}) {
   }
 
   const job = data.nextJob;
-  log('INFO', `发现待画任务 ${job.id} (${job.kind}: ${job.outfitName || job.garmentName || ''})，立即认领…`);
+  log('INFO', `发现待画任务 ${job.id} (${job.kind}: ${job.outfitName || job.garmentName || ''})，本机先认领并下载参考图…`);
 
-  // 先在云端认领锁定为 running，防止重复触发
-  const claimRes = await fetch(
-    `${cfg.apiBase}/api/bridge/jobs/${encodeURIComponent(job.id)}/claim`,
-    {
-      method: 'POST',
-      headers: {
-        'X-Bridge-Token': cfg.bridgeToken,
-        'X-Bridge-Host': os.hostname(),
-      },
-    }
-  );
-  if (!claimRes.ok) {
-    const errBody = await claimRes.text().catch(() => '');
-    log('WARN', `认领任务 ${job.id} 失败 (${claimRes.status}): ${errBody.slice(0, 200)}`);
+  // Step 1: 由本机非沙盒守护进程先完成认领 + 下载全部衣服图/底照到 .tryon-work/<jobId>/
+  let manifest;
+  try {
+    await runCli(cfg, ['pull', job.id], 60000);
+    const manifestPath = path.join(cfg.workspaceDir, '.tryon-work', job.id, 'job.json');
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    log('ERROR', `本机拉单/下载图片失败 (${job.id}): ${reason}`);
+    await runCli(cfg, ['fail', job.id, `本机拉取参考图失败：${reason.slice(0, 140)}`]).catch(() => {});
     return data;
   }
 
-  const prompt = buildAutonomousPrompt(job, cfg.workspaceDir);
+  // Step 2: 唤起纯本地免联网 Antigravity 会话生图并写 result.json
+  const prompt = buildMailboxPrompt(manifest);
   activeJobId = job.id;
   busyUntilMs = Date.now() + DISPATCH_COOLDOWN_MS;
 
   try {
     const triggered = await triggerAntigravityConversation(job, prompt);
-    log('INFO', `已通过 ${triggered.via} 唤起 Antigravity 绘制 ${job.id}: ${triggered.output}`);
+    log('INFO', `已通过 ${triggered.via} 唤起纯本地画图会话 ${job.id}: ${triggered.output}`);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     log('ERROR', `唤起 Antigravity 失败 (${job.id}): ${reason}`);
     activeJobId = null;
     busyUntilMs = 0;
-    await fetch(`${cfg.apiBase}/api/bridge/jobs/${encodeURIComponent(job.id)}/fail`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Bridge-Token': cfg.bridgeToken,
-        'X-Bridge-Host': os.hostname(),
-      },
-      body: JSON.stringify({ error: `本机唤起 Antigravity 失败：${reason.slice(0, 160)}` }),
-    }).catch(() => {});
+    await runCli(cfg, ['fail', job.id, `本机唤起 Antigravity 失败：${reason.slice(0, 140)}`]).catch(() => {});
   }
   return data;
 }
@@ -231,7 +317,7 @@ async function main() {
   const cfg = loadConfig();
   log(
     'INFO',
-    `Atelier 云端画图桥接启动 (config=${cfg.configPath}, interval=${cfg.pollIntervalSec}s, once=${once})`
+    `Atelier 云端画图桥接启动 [本地信箱模式] (config=${cfg.configPath}, interval=${cfg.pollIntervalSec}s, once=${once})`
   );
 
   if (once) {
@@ -239,7 +325,7 @@ async function main() {
     return;
   }
 
-  const tick = async () => {
+  const tickPoll = async () => {
     try {
       await pollOnce(cfg);
     } catch (err) {
@@ -247,8 +333,18 @@ async function main() {
     }
   };
 
-  await tick();
-  setInterval(tick, cfg.pollIntervalSec * 1000);
+  const tickMailbox = async () => {
+    try {
+      await scanLocalResults(cfg);
+    } catch (err) {
+      log('WARN', `扫描本地回执异常: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  await tickMailbox();
+  await tickPoll();
+  setInterval(tickMailbox, 2000);
+  setInterval(tickPoll, cfg.pollIntervalSec * 1000);
 }
 
 main().catch((err) => {

@@ -3,6 +3,8 @@ import type {
   CategoryKey,
   CloudRenderJob,
   GarmentItem,
+  GarmentSearchCandidate,
+  GarmentSearchMode,
   OutfitRecord,
   OutfitSlots,
   RenderJobKind,
@@ -530,6 +532,43 @@ export async function generateBridgeToken(): Promise<{ token: string; createdAt:
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || '生成桥接令牌失败');
   return { token: data.token, createdAt: data.createdAt };
+}
+
+/** 站内免 Key 搜衣服官方高清商品图（由 Cloudflare Worker 边缘代理聚合） */
+export async function searchGarmentImages(
+  query: string,
+  searchMode: GarmentSearchMode = 'studio'
+): Promise<GarmentSearchCandidate[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const res = await fetch(
+    `/api/image-search?q=${encodeURIComponent(q)}&mode=${encodeURIComponent(searchMode)}`,
+    { credentials: 'include' }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || '搜图失败，请稍后重试');
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+/** 通过 Worker 同源安全代理拉取商品原图转为本地 File，零 CORS 报错直接进抠图画布 */
+export async function fetchProxiedImageFile(
+  imageUrl: string,
+  fallbackUrl?: string,
+  nameHint = 'garment'
+): Promise<File> {
+  const params = new URLSearchParams({ url: imageUrl });
+  if (fallbackUrl) params.set('fallback', fallbackUrl);
+  const res = await fetch(`/api/image-proxy?${params.toString()}`, {
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `拉取图片失败 (${res.status})`);
+  }
+  const blob = await res.blob();
+  const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
+  const safeName = nameHint.replace(/[^\w\u4e00-\u9fa5-]+/g, '_').slice(0, 32) || 'garment';
+  return new File([blob], `${safeName}.${ext}`, { type: blob.type || 'image/jpeg' });
 }
 
 export function calcStorageBytes(catalog: WardrobeCatalog): number {

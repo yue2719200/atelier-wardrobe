@@ -1,5 +1,5 @@
 /**
- * Atelier 云端画图任务 CLI（供本机 Antigravity 自动会话调用）
+ * Atelier 云端画图任务 CLI（由本机非沙盒桥接进程调用）
  * 用法：
  *   node scripts/tryon-job-cli.mjs status
  *   node scripts/tryon-job-cli.mjs pull <jobId>
@@ -43,17 +43,37 @@ function loadConfig() {
   );
 }
 
-async function apiFetch(cfg, endpoint, opts = {}) {
+async function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function apiFetch(cfg, endpoint, opts = {}, retries = 3) {
   const headers = {
     'X-Bridge-Token': cfg.bridgeToken,
     'X-Bridge-Host': os.hostname(),
     ...(opts.headers || {}),
   };
-  const res = await fetch(`${cfg.apiBase}${endpoint}`, {
-    ...opts,
-    headers,
-  });
-  return res;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.timeoutMs || 25000);
+    try {
+      const res = await fetch(`${cfg.apiBase}${endpoint}`, {
+        ...opts,
+        headers,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt < retries) {
+        await sleep(1200 * attempt);
+      }
+    }
+  }
+  throw lastErr || new Error('网络请求失败');
 }
 
 function findChromeBinary() {
@@ -113,7 +133,6 @@ function smartWhiteCutout(ctx, w, h) {
   const queue = new Int32Array(total);
   let head = 0, tail = 0;
 
-  // 采样四角背景均色（棚拍纯白底）
   let br = 0, bg = 0, bb = 0, cnt = 0;
   const corners = [[0,0],[w-1,0],[0,h-1],[w-1,h-1],[Math.floor(w/2),0],[0,Math.floor(h/2)],[w-1,Math.floor(h/2)]];
   for (const [cx, cy] of corners) {
@@ -155,11 +174,8 @@ function smartWhiteCutout(ctx, w, h) {
     if (y < h - 1) push(x, y + 1);
   }
 
-  // 清除背景并轻柔羽化边缘 1px
   for (let i = 0; i < total; i++) {
-    if (mask[i]) {
-      d[i * 4 + 3] = 0;
-    }
+    if (mask[i]) d[i * 4 + 3] = 0;
   }
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
@@ -181,7 +197,6 @@ function smartWhiteCutout(ctx, w, h) {
   }
   ctx.putImageData(img, 0, 0);
 
-  // 自动紧致裁切透明留白 + 5% 呼吸边距
   let minX = w, minY = h, maxX = 0, maxY = 0;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -322,6 +337,50 @@ window.__run = async () => {
   }
 }
 
+function expandLayeringDirectives(customNote = '', items = []) {
+  const notes = [];
+  const hasTop = items.some((x) => x.slot === 'top');
+  const hasMid = items.some((x) => x.slot === 'midlayer');
+  const hasOuter = items.some((x) => x.slot === 'outerwear');
+  const upperCount = [hasTop, hasMid, hasOuter].filter(Boolean).length;
+
+  if (upperCount >= 2) {
+    notes.push(
+      `MULTI-LAYER STYLING (${upperCount} upper layers from innermost to outermost: ${[
+        hasTop ? 'Layer 1 base top' : '',
+        hasMid ? 'Layer 2 midlayer' : '',
+        hasOuter ? 'Layer 3 outer jacket/coat' : '',
+      ]
+        .filter(Boolean)
+        .join(' -> ')}): clearly show three-dimensional layering depth, collar stacking, lapel shadows, natural overlapping fabric thickness, and clean hem stepping so every worn layer is distinctly visible rather than hidden.`
+    );
+  }
+
+  const raw = String(customNote || '');
+  if (/敞开|不扣|拉开/.test(raw)) {
+    notes.push('Wear the outer jacket/coat unbuttoned/unzipped open in front so inner base top and midlayer remain clearly visible with natural lapel drape.');
+  }
+  if (/下摆|白边|露边|层次边/.test(raw)) {
+    notes.push('Let the innermost base top hem peek 2-4 cm cleanly beneath the midlayer/outerwear hem to create crisp layered horizontal proportion.');
+  }
+  if (/领口|衬衫领|袖口/.test(raw)) {
+    notes.push('Keep the inner shirt collar neatly folded/layered and cuffs subtly peeking 1-2 cm beyond the outer sleeves.');
+  }
+  if (/扎进|塞进|裤腰/.test(raw)) {
+    notes.push('Tuck the base inner top cleanly into the trouser waistband to accentuate waistline proportion while keeping outer layers relaxed.');
+  }
+  if (/卷裤脚|微卷|露.*袜/.test(raw)) {
+    notes.push('Cuff/roll trouser hems slightly at the ankles so the ribbed socks are clearly visible above the shoes.');
+  }
+  if (/围巾|绕颈/.test(raw)) {
+    notes.push('Drape the scarf naturally over the outer collar with soft organic folds and visible woven texture.');
+  }
+  if (raw.trim()) {
+    notes.push(`Exact user styling instructions: ${raw.trim()}`);
+  }
+  return notes;
+}
+
 function buildSuggestedPrompt(payload, downloadedFiles) {
   const { job, items = [], garment, preferences = {} } = payload;
 
@@ -361,32 +420,48 @@ function buildSuggestedPrompt(payload, downloadedFiles) {
     three_view: 'Clean 3-panel fashion lookbook turnaround sheet (16:9): left = full-body FRONT view, center = 3/4 SIDE profile view, right = full-body BACK view of the exact same model and outfit.',
   };
 
+  const slotRoleLabel = {
+    top: 'Layer 1 - Base Inner Top',
+    midlayer: 'Layer 2 - Midlayer (worn over base top, under outerwear)',
+    outerwear: 'Layer 3 - Outer Coat/Jacket (outermost layer)',
+    bottom: 'Bottom / Trousers',
+    socks: 'Socks',
+    shoes: 'Footwear',
+    scarf_hat: 'Scarf / Headwear (outermost accent)',
+    bag_acc: 'Bag / Accessory',
+  };
+
   const itemLines = items.map(({ slot, item }, i) => {
     const fPath = downloadedFiles.items?.[i]?.front || '';
     const bPath = downloadedFiles.items?.[i]?.back || '';
-    return `- [${slot}] ${item.colorName} ${item.brand !== '未填品牌' ? item.brand + ' ' : ''}${item.subCategory} (${item.name})${item.material ? `, ${item.material}` : ''}. Front ref: ${fPath}${bPath ? ` | Back ref: ${bPath}` : ''}`;
+    const role = slotRoleLabel[slot] || slot;
+    return `- [${role}] ${item.colorName} ${item.brand !== '未填品牌' ? item.brand + ' ' : ''}${item.subCategory} (${item.name})${item.material ? `, ${item.material}` : ''}. Front ref: ${fPath}${bPath ? ` | Back ref: ${bPath}` : ''}`;
   });
 
   const modelDesc = downloadedFiles.avatar
     ? `Wearer identity & physique: strictly match the person's face, hairstyle, body proportions, and build from user reference photo (${downloadedFiles.avatar}).`
     : `Wearer: ${genderMap[preferences.modelGender || 'male'] || genderMap.male}, ${bodyMap[preferences.bodyShape || 'standard'] || bodyMap.standard}, approx ${preferences.modelHeightCm || 175}cm / ${preferences.modelWeightKg || 68}kg, relaxed natural editorial pose.`;
 
+  const layeringLines = expandLayeringDirectives(job.customNote, items);
+
   return [
     `Create a photorealistic high-fashion editorial virtual try-on photograph.`,
     viewMap[job.viewMode || 'front'] || viewMap.front,
     modelDesc,
     `Scene & lighting: ${sceneMap[job.scene || 'editorial_warm'] || sceneMap.editorial_warm}.`,
-    `Outfit garments to wear simultaneously (faithfully reproduce each garment's exact color, silhouette, cut, fabric drape, layering, and visible brand logo/details from the reference images):`,
+    `Outfit garments to wear simultaneously (faithfully reproduce each garment's exact color, silhouette, cut, fabric drape, layering order, and visible brand logo/details from the reference images):`,
     ...itemLines,
-    job.customNote ? `Styling note from user: ${job.customNote}` : '',
-    `CRITICAL PHOTOGRAPHY QUALITY: Realistic fabric gravity, natural creases at elbows/knees/waist, accurate collar/hem layering, true-to-life footwear/socks proportions, shot on 85mm medium-format lens, NO text overlays, NO watermarks, NO extra random accessories.`,
+    ...layeringLines,
+    `CRITICAL PHOTOGRAPHY QUALITY: Realistic fabric gravity, true cast shadows between overlapping garment layers, natural creases at elbows/knees/waist, accurate footwear/socks proportions, shot on 85mm medium-format lens, NO text overlays, NO watermarks.`,
   ]
     .filter(Boolean)
     .join('\n');
 }
 
 async function cmdStatus(cfg) {
-  const res = await apiFetch(cfg, '/api/bridge/poll');
+  const res = await apiFetch(cfg, '/api/bridge/poll', {
+    headers: { 'X-Bridge-DryRun': '1' },
+  });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   console.log(JSON.stringify(data, null, 2));
@@ -446,6 +521,7 @@ async function cmdPull(cfg, jobId) {
     downloadedFiles,
     suggestedPrompt,
     workDir,
+    resultFilePath: path.join(workDir, 'result.json'),
   };
   const manifestPath = path.join(workDir, 'job.json');
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
@@ -457,6 +533,7 @@ async function cmdPull(cfg, jobId) {
         jobId,
         kind: payload.job.kind,
         manifestPath,
+        resultFilePath: manifest.resultFilePath,
         downloadedFiles,
         suggestedPrompt,
       },
@@ -494,15 +571,21 @@ async function cmdComplete(cfg, jobId, imagePath, caption) {
     cutoutWhite: isWash,
   });
 
-  const res = await apiFetch(cfg, `/api/bridge/jobs/${encodeURIComponent(jobId)}/complete`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      imageBase64: processed.buffer.toString('base64'),
-      contentType: processed.contentType,
-      caption: caption || (isWash ? 'Antigravity 棚拍白底洗图' : 'Antigravity 真实试穿大片'),
-    }),
-  });
+  const res = await apiFetch(
+    cfg,
+    `/api/bridge/jobs/${encodeURIComponent(jobId)}/complete`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: processed.buffer.toString('base64'),
+        contentType: processed.contentType,
+        caption: caption || (isWash ? 'Antigravity 棚拍白底洗图' : 'Antigravity 真实试穿大片'),
+      }),
+      timeoutMs: 35000,
+    },
+    3
+  );
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `回传云端失败 (${res.status})`);
 
@@ -521,11 +604,16 @@ async function cmdComplete(cfg, jobId, imagePath, caption) {
 
 async function cmdFail(cfg, jobId, reason) {
   if (!jobId) throw new Error('用法: node scripts/tryon-job-cli.mjs fail <jobId> "<reason>"');
-  const res = await apiFetch(cfg, `/api/bridge/jobs/${encodeURIComponent(jobId)}/fail`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ error: reason || '本机 Antigravity 生图未完成' }),
-  });
+  const res = await apiFetch(
+    cfg,
+    `/api/bridge/jobs/${encodeURIComponent(jobId)}/fail`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ error: reason || '本机 Antigravity 生图未完成' }),
+    },
+    3
+  );
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `上报失败状态异常 (${res.status})`);
   const workDir = path.join(cfg.workspaceDir, '.tryon-work', jobId);

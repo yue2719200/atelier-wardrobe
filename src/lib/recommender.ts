@@ -87,6 +87,10 @@ export function generateRandomOutfit(
   if (!lockedSlots.top) {
     next.top = pickRandom(byCat('top'))?.id;
   }
+  if (!lockedSlots.midlayer) {
+    const midPool = byCat('top').filter((i) => i.id !== next.top);
+    next.midlayer = isCold && midPool.length > 0 && Math.random() > 0.35 ? pickRandom(midPool)?.id : undefined;
+  }
   if (!lockedSlots.bottom) {
     next.bottom = pickRandom(byCat('bottom'))?.id;
   }
@@ -302,7 +306,7 @@ export async function generateAiStylistSuggestions(
 
   const systemPrompt = `你是资深私人时尚造型师。请严格从用户提供的真实衣橱 JSON 中挑选单品 ID，搭配 3 套可直接落地的穿搭方案（包含袜子与围巾/帽饰细节）。
 必须仅返回合法 JSON 数组，不要输出 markdown 代码块，结构为：
-[{"title":"简短风格名","reason":"50字以内专业搭配与温感理由","tags":["标签1","标签2"],"slots":{"outerwear":"id或空","top":"id或空","bottom":"id或空","socks":"id或空","shoes":"id或空","scarf_hat":"id或空","bag_acc":"id或空"}}]
+[{"title":"简短风格名","reason":"50字以内专业搭配与温感理由","tags":["标签1","标签2"],"slots":{"outerwear":"id或空","midlayer":"中层叠穿id或空","top":"内搭id或空","bottom":"id或空","socks":"id或空","shoes":"id或空","scarf_hat":"id或空","bag_acc":"id或空"}}]
 严禁编造衣橱中不存在的 id。`;
 
   const userPrompt = `${weatherLine}\n用户本次诉求：${promptText || '日常好看、舒适得体'}\n衣橱清单：${JSON.stringify(compactCloset)}`;
@@ -344,6 +348,7 @@ export async function generateAiStylistSuggestions(
     tags: Array.isArray(entry.tags) ? entry.tags.slice(0, 3).map(String) : ['AI造型师'],
     slots: {
       outerwear: cleanId(entry.slots?.outerwear),
+      midlayer: cleanId(entry.slots?.midlayer),
       top: cleanId(entry.slots?.top),
       bottom: cleanId(entry.slots?.bottom),
       socks: cleanId(entry.slots?.socks),

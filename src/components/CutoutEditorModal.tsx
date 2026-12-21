@@ -3,13 +3,16 @@ import {
   Camera,
   Check,
   Eraser,
+  ExternalLink,
   FlipHorizontal2,
+  Globe,
   Laptop,
   Loader2,
   Lock,
   MapPin,
   Paintbrush,
   RotateCcw,
+  Search,
   Sparkles,
   Trash2,
   Undo2,
@@ -21,6 +24,8 @@ import type {
   AiSettings,
   CategoryKey,
   GarmentItem,
+  GarmentSearchCandidate,
+  GarmentSearchMode,
   GarmentStatus,
   SeasonKey,
   StorageMode,
@@ -50,7 +55,13 @@ import {
   prepareSourceCanvas,
   smartAutoCutout,
 } from '../lib/cutout';
-import { blobToDataUrl, fetchImageAsBlob, uploadGarmentImage } from '../lib/storage';
+import {
+  blobToDataUrl,
+  fetchImageAsBlob,
+  fetchProxiedImageFile,
+  searchGarmentImages,
+  uploadGarmentImage,
+} from '../lib/storage';
 import { aiAutoTagGarmentImage } from '../lib/recommender';
 import { BrandPicker } from './BrandPicker';
 import { MotionModal } from './MotionPrimitives';
@@ -126,6 +137,15 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
   const [aiPct, setAiPct] = useState(0);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // V1.8 站内搜衣服官图一键抠图面板状态
+  const [webSearchOpen, setWebSearchOpen] = useState(false);
+  const [webQuery, setWebQuery] = useState('');
+  const [webSearchMode, setWebSearchMode] = useState<GarmentSearchMode>('studio');
+  const [webResults, setWebResults] = useState<GarmentSearchCandidate[]>([]);
+  const [webSearching, setWebSearching] = useState(false);
+  const [webPickingUrl, setWebPickingUrl] = useState<string | null>(null);
+  const [webSearchErr, setWebSearchErr] = useState<string | null>(null);
 
   // 衣物基础分类与管理字段
   const [category, setCategory] = useState<CategoryKey>(existingItem?.category ?? 'top');
@@ -500,6 +520,94 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
     lastPtRef.current = null;
   };
 
+  const handleOpenWebSearch = () => {
+    const nextMode: GarmentSearchMode = activeSide === 'back' ? 'back' : 'studio';
+    setWebSearchMode(nextMode);
+    setWebSearchErr(null);
+    if (!webQuery.trim()) {
+      const seed = [
+        brand && brand !== '未填品牌' ? brand : '',
+        name.trim() || `${colorName === '曜石黑' && !existingItem ? '' : colorName} ${customSub.trim() || subCategory}`.trim(),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      if (seed) setWebQuery(seed);
+    }
+    setWebSearchOpen(true);
+  };
+
+  const handleRunWebSearch = async (overrideMode?: GarmentSearchMode) => {
+    const q = webQuery.trim();
+    if (!q) {
+      setWebSearchErr('请输入衣服品牌、款式或名称（例如：拉夫劳伦 深蓝 绞花毛衣）');
+      return;
+    }
+    if (mode !== 'cloud') {
+      setWebSearchErr('站内搜官图依赖 Cloudflare 边缘免梯代理，请切换云同步模式，或点右侧「去 Google 搜」后 Ctrl+V 粘贴。');
+      return;
+    }
+    setWebSearchErr(null);
+
+    // 支持直接粘贴公网 HTTPS 图片链接一键拉图抠图
+    if (/^https:\/\//i.test(q)) {
+      setWebPickingUrl(q);
+      try {
+        const file = await fetchProxiedImageFile(q, undefined, name || subCategory);
+        await handleFileSelected(file, activeSide);
+        setWebSearchOpen(false);
+      } catch (e) {
+        setWebSearchErr(e instanceof Error ? e.message : '拉取该图片链接失败');
+      } finally {
+        setWebPickingUrl(null);
+      }
+      return;
+    }
+
+    const useMode = overrideMode ?? webSearchMode;
+    setWebSearching(true);
+    try {
+      const list = await searchGarmentImages(q, useMode);
+      setWebResults(list);
+      if (list.length === 0) {
+        setWebSearchErr('暂未找到匹配图片，可精简关键词、切换「原词搜」或点「去 Google 搜」。');
+      }
+    } catch (e) {
+      setWebSearchErr(e instanceof Error ? e.message : '搜图失败，请稍后重试');
+    } finally {
+      setWebSearching(false);
+    }
+  };
+
+  const handlePickWebCandidate = async (cand: GarmentSearchCandidate) => {
+    setWebPickingUrl(cand.imageUrl);
+    setWebSearchErr(null);
+    try {
+      const file = await fetchProxiedImageFile(
+        cand.imageUrl,
+        cand.thumbUrl,
+        name || webQuery || subCategory
+      );
+      await handleFileSelected(file, activeSide);
+      setWebSearchOpen(false);
+    } catch (e) {
+      setWebSearchErr(e instanceof Error ? e.message : '下载该图失败，请换一张点击');
+    } finally {
+      setWebPickingUrl(null);
+    }
+  };
+
+  const googleSearchHref = (() => {
+    const baseQ =
+      webQuery.trim() ||
+      [brand && brand !== '未填品牌' ? brand : '', name.trim() || subCategory]
+        .filter(Boolean)
+        .join(' ') ||
+      '服装 白底 官图';
+    const extra = activeSide === 'back' ? ' 背面' : ' 官方 白底';
+    return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(`${baseQ}${extra}`)}`;
+  })();
+
   const handleRemoveBackImage = () => {
     if (sides.back.existingImageId) {
       removedImagesRef.current.push(sides.back.existingImageId);
@@ -655,6 +763,111 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
               </button>
             </div>
 
+            {webSearchOpen && (
+              <div className="web-search-drawer">
+                <div className="web-search-head">
+                  <strong>
+                    <Globe size={14} /> 搜衣服官图 · 选中自动抠图（{activeSide === 'back' ? '背面' : '正面'}）
+                  </strong>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <a
+                      href={googleSearchHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="tiny-chip"
+                      title="在新标签页打开 Google 图片搜索，右键复制图片后回本页 Ctrl+V 秒贴"
+                    >
+                      <ExternalLink size={11} /> 去 Google 搜
+                    </a>
+                    <button
+                      type="button"
+                      className="micro-icon"
+                      onClick={() => setWebSearchOpen(false)}
+                      aria-label="收起搜图面板"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="web-search-bar">
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="输衣服名/货号（如 拉夫劳伦 深蓝 绞花毛衣）或贴 https:// 图链"
+                    value={webQuery}
+                    onChange={(e) => setWebQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && handleRunWebSearch()}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={webSearching || Boolean(webPickingUrl)}
+                    onClick={() => handleRunWebSearch()}
+                  >
+                    {webSearching ? <Loader2 size={13} className="spin" /> : <Search size={13} />}
+                    <span>{/^https:\/\//i.test(webQuery.trim()) ? '拉图抠图' : '搜图'}</span>
+                  </button>
+                </div>
+
+                <div className="web-search-modes">
+                  {(
+                    [
+                      ['studio', '白底官图'],
+                      ['flatlay', '平铺图'],
+                      ['back', '背面图'],
+                      ['all', '原词搜'],
+                    ] as [GarmentSearchMode, string][]
+                  ).map(([mKey, label]) => (
+                    <button
+                      key={mKey}
+                      type="button"
+                      className={`tiny-chip ${webSearchMode === mKey ? 'active' : ''}`}
+                      onClick={() => {
+                        setWebSearchMode(mKey);
+                        if (webQuery.trim() && !/^https:\/\//i.test(webQuery.trim())) {
+                          handleRunWebSearch(mKey);
+                        }
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <span className="muted-xs" style={{ marginLeft: 'auto' }}>
+                    点中任意图片 1 秒去底
+                  </span>
+                </div>
+
+                {webSearchErr && <div className="alert-error">{webSearchErr}</div>}
+
+                {webResults.length > 0 && (
+                  <div className="web-search-grid">
+                    {webResults.map((cand) => {
+                      const picking = webPickingUrl === cand.imageUrl;
+                      return (
+                        <button
+                          key={cand.imageUrl}
+                          type="button"
+                          className={`web-cand-card ${picking ? 'is-picking' : ''}`}
+                          disabled={Boolean(webPickingUrl)}
+                          onClick={() => handlePickWebCandidate(cand)}
+                          title={`${cand.title} (${cand.sourceHost})`}
+                        >
+                          <img src={cand.thumbUrl} alt={cand.title} loading="lazy" />
+                          <span className="web-cand-host">{cand.sourceHost}</span>
+                          {picking && (
+                            <span className="web-cand-loading">
+                              <Loader2 size={16} className="spin" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div
               className="cutout-stage"
               onDragOver={(e) => e.preventDefault()}
@@ -696,10 +909,17 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
                     </button>
                     <button
                       type="button"
+                      className="btn btn-accent"
+                      onClick={handleOpenWebSearch}
+                    >
+                      <Search size={16} /> 搜名字找官图
+                    </button>
+                    <button
+                      type="button"
                       className="btn"
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      <Upload size={16} /> 选择图片 / 官方图
+                      <Upload size={16} /> 相册 / 官方图
                     </button>
                   </div>
                 </div>
@@ -766,6 +986,14 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
                     title="保存并派单给电脑 Antigravity，自动把实拍重绘为高定纯白底棚拍透明图并回传云端"
                   >
                     <Laptop size={14} /> 派电脑洗棚拍图
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={handleOpenWebSearch}
+                    title="按衣服名称直接搜高清官方商品图并自动抠图"
+                  >
+                    <Search size={14} /> 搜官图
                   </button>
                   <button
                     type="button"

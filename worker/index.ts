@@ -241,9 +241,20 @@ function base64ToBytes(b64: string): Uint8Array {
 
 function slotsSignature(slots?: Record<string, string | undefined>): string {
   const s = slots || {};
-  return ['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc']
+  return ['outerwear', 'midlayer', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc']
     .map((k) => `${k}:${s[k] || ''}`)
     .join('|');
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)));
 }
 
 async function getBridgeRecord(env: Env): Promise<BridgeRecord | null> {
@@ -467,9 +478,11 @@ export default {
         const bGuard = await requireBridgeAuth(request, env);
         if (!bGuard.ok) return bGuard.resp;
 
-        // B1. 轻量轮询待画任务（空闲期 0 KV 写）
+        // B1. 轻量轮询待画任务（空闲期 0 KV 写；DryRun 自检不误刷在线心跳）
         if (pathname === '/api/bridge/poll' && request.method === 'GET') {
-          await touchBridgeSeen(env, request.headers.get('X-Bridge-Host'));
+          if (request.headers.get('X-Bridge-DryRun') !== '1') {
+            await touchBridgeSeen(env, request.headers.get('X-Bridge-Host'));
+          }
           const { jobs, mutated } = await loadRenderQueue(env);
           if (mutated) {
             await saveRenderQueue(env, jobs);
@@ -536,7 +549,8 @@ export default {
               allOutfits.find((o) => slotsSignature(o.slots) === slotsSignature(claimed.slots)) ||
               null;
             const effectiveSlots = claimed.slots || outfit?.slots || {};
-            const order = ['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'];
+            // 按由内到外的叠穿顺序传递给生图引擎
+            const order = ['top', 'midlayer', 'outerwear', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'];
             const resolvedItems = order
               .map((slot) => {
                 const gid = effectiveSlots[slot];
@@ -976,6 +990,118 @@ export default {
         };
         await env.WARDROBE_KV.put(BRIDGE_KEY, JSON.stringify(rec));
         return json({ ok: true, token, createdAt: nowIso });
+      }
+
+      // 15. 站内免 Key 搜衣服官方商品图（支持白底官图 / 平铺 / 背面 / 原词）
+      if (pathname === '/api/image-search' && request.method === 'GET') {
+        const rawQ = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+        const searchMode = String(url.searchParams.get('mode') || 'studio');
+        if (!rawQ) {
+          return json({ ok: true, items: [] });
+        }
+        let suffix = '';
+        if (searchMode === 'studio' && !/白底|官图|official|white/i.test(rawQ)) {
+          suffix = ' 官方 白底';
+        } else if (searchMode === 'flatlay' && !/平铺|flatlay/i.test(rawQ)) {
+          suffix = ' 平铺 官图';
+        } else if (searchMode === 'back' && !/背面|后背|back/i.test(rawQ)) {
+          suffix = ' 背面 后背 官图';
+        }
+        const effectiveQ = `${rawQ}${suffix}`;
+        const searchUrl = `https://www.bing.com/images/async?q=${encodeURIComponent(effectiveQ)}&first=0&count=20&mmasync=1&adlt=moderate`;
+        const upRes = await fetch(searchUrl, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          },
+          cf: { cacheTtl: 600, cacheEverything: true },
+        } as RequestInit);
+
+        if (!upRes.ok) {
+          return json({ error: `搜图服务暂时不可用 (${upRes.status})` }, 502);
+        }
+        const html = await upRes.text();
+        const matches = html.matchAll(/m="(\{[^"]*?&quot;murl&quot;:[^"]*?\})"/g);
+        const seen = new Set<string>();
+        const items: {
+          title: string;
+          imageUrl: string;
+          thumbUrl: string;
+          sourceHost: string;
+          width?: number;
+          height?: number;
+        }[] = [];
+
+        for (const m of matches) {
+          try {
+            const obj = JSON.parse(decodeHtmlEntities(m[1])) as {
+              murl?: string;
+              turl?: string;
+              t?: string;
+              mw?: number;
+              mh?: number;
+            };
+            const murl = String(obj.murl || '').trim();
+            const turl = String(obj.turl || '').trim();
+            if (!isAllowedPublicHttpsUrl(murl) || seen.has(murl)) continue;
+            seen.add(murl);
+            const host = new URL(murl).hostname.replace(/^www\./, '');
+            items.push({
+              title: String(obj.t || rawQ).replace(/\s+/g, ' ').slice(0, 80),
+              imageUrl: murl,
+              thumbUrl: isAllowedPublicHttpsUrl(turl) ? turl : murl,
+              sourceHost: host,
+              width: typeof obj.mw === 'number' ? obj.mw : undefined,
+              height: typeof obj.mh === 'number' ? obj.mh : undefined,
+            });
+            if (items.length >= 18) break;
+          } catch {
+            // ignore malformed card
+          }
+        }
+        return json({ ok: true, query: effectiveQ, items });
+      }
+
+      // 16. 安全同源图片代理（将选中的商品官图拉回前端画布自动抠图，严格防 SSRF 且仅限 image/*）
+      if (pathname === '/api/image-proxy' && request.method === 'GET') {
+        const primaryUrl = String(url.searchParams.get('url') || '').trim();
+        const fallbackUrl = String(url.searchParams.get('fallback') || '').trim();
+        const candidates = [primaryUrl, fallbackUrl].filter((u) => u && isAllowedPublicHttpsUrl(u));
+        if (candidates.length === 0) {
+          return json({ error: '仅支持拉取公网 HTTPS 图片链接' }, 400);
+        }
+
+        const MAX_PROXY_BYTES = 8 * 1024 * 1024;
+        for (const target of candidates) {
+          try {
+            const origin = new URL(target).origin;
+            const r = await fetch(target, {
+              headers: {
+                'User-Agent':
+                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+                Referer: `${origin}/`,
+              },
+              redirect: 'follow',
+            });
+            if (!r.ok) continue;
+            const ct = (r.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+            if (!/^image\/(webp|png|jpeg|jpg|gif|avif)$/i.test(ct)) continue;
+            const buf = await r.arrayBuffer();
+            if (buf.byteLength < 200 || buf.byteLength > MAX_PROXY_BYTES) continue;
+            return new Response(buf, {
+              status: 200,
+              headers: {
+                'Content-Type': ct === 'image/jpg' ? 'image/jpeg' : ct,
+                'Cache-Control': 'private, max-age=3600',
+              },
+            });
+          } catch {
+            // 尝试 fallback
+          }
+        }
+        return json({ error: '目标图床拒绝访问，请换一张图或粘贴其他图片链接' }, 502);
       }
 
       return json({ error: 'API 路由不存在' }, 404);

@@ -72,9 +72,10 @@ interface StylingStudioProps {
   onOpenSettings: () => void;
 }
 
-const SLOT_DEFS: { key: keyof OutfitSlots; cat: CategoryKey; label: string }[] = [
-  { key: 'outerwear', cat: 'outerwear', label: '外套' },
-  { key: 'top', cat: 'top', label: '上装' },
+const SLOT_DEFS: { key: keyof OutfitSlots; cat: CategoryKey; label: string; isMidlayer?: boolean }[] = [
+  { key: 'outerwear', cat: 'outerwear', label: '外层外套' },
+  { key: 'midlayer', cat: 'top', label: '中层叠穿', isMidlayer: true },
+  { key: 'top', cat: 'top', label: '内搭上装' },
   { key: 'bottom', cat: 'bottom', label: '下装' },
   { key: 'socks', cat: 'socks', label: '袜子' },
   { key: 'shoes', cat: 'shoes', label: '鞋履' },
@@ -85,13 +86,32 @@ const SLOT_DEFS: { key: keyof OutfitSlots; cat: CategoryKey; label: string }[] =
 export function buildDefaultPlacements(slots: OutfitSlots): CanvasPlacement[] {
   const list: CanvasPlacement[] = [];
   if (slots.top) {
-    list.push({ itemId: slots.top, side: 'front', x: 38, y: 31, scale: 0.96, rotation: -2, zIndex: 2 });
+    list.push({
+      itemId: slots.top,
+      side: 'front',
+      x: slots.midlayer ? 30 : 38,
+      y: 31,
+      scale: 0.94,
+      rotation: -2,
+      zIndex: 2,
+    });
+  }
+  if (slots.midlayer) {
+    list.push({
+      itemId: slots.midlayer,
+      side: 'front',
+      x: 47,
+      y: 32,
+      scale: 0.99,
+      rotation: 1,
+      zIndex: 3,
+    });
   }
   if (slots.outerwear) {
     list.push({
       itemId: slots.outerwear,
       side: 'front',
-      x: slots.top ? 61 : 48,
+      x: slots.midlayer ? 65 : slots.top ? 61 : 48,
       y: 33,
       scale: 1.05,
       rotation: 3,
@@ -164,24 +184,26 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
     [items]
   );
 
-  const activeSlotCat = SLOT_DEFS.find((s) => s.key === activeSlot)?.cat ?? 'top';
+  const activeSlotDef = SLOT_DEFS.find((s) => s.key === activeSlot) ?? SLOT_DEFS[2];
+  const activeSlotCat = activeSlotDef.cat;
+  const matchesActiveSlot = (i: GarmentItem) => {
+    if (i.isPrivate) return false;
+    if (activeSlotDef.isMidlayer) {
+      return i.category === 'top' || (i.category === 'outerwear' && i.thickness !== 'thick');
+    }
+    return i.category === activeSlotCat;
+  };
   const unavailableCountInSlot = useMemo(
-    () =>
-      items.filter(
-        (i) => !i.isPrivate && i.category === activeSlotCat && i.status !== 'in_closet'
-      ).length,
-    [items, activeSlotCat]
+    () => items.filter((i) => matchesActiveSlot(i) && i.status !== 'in_closet').length,
+    [items, activeSlotDef]
   );
 
   const pickerItems = useMemo(
     () =>
       items.filter(
-        (i) =>
-          !i.isPrivate &&
-          i.category === activeSlotCat &&
-          (showUnavailable || i.status === 'in_closet')
+        (i) => matchesActiveSlot(i) && (showUnavailable || i.status === 'in_closet')
       ),
-    [items, activeSlotCat, showUnavailable]
+    [items, activeSlotDef, showUnavailable]
   );
 
   const selectedIds = useMemo(
@@ -391,8 +413,8 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
         <div className="panel-card">
           <div className="panel-head-row">
             <div>
-              <h3>随意穿搭 · 7 部位盲盒</h3>
-              <p className="muted-xs">融入袜子、围巾帽饰与包袋；点锁固定单品后摇奖换搭</p>
+              <h3>随意穿搭 · 8 部位三层叠穿</h3>
+              <p className="muted-xs">支持 内搭 → 中层叠穿（衬衫/毛衣/卫衣/马甲）→ 外套 完整层次；点锁后摇奖换搭</p>
             </div>
             <motion.button
               type="button"
@@ -441,7 +463,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
             </button>
           </div>
 
-          <div className="slot-grid slot-grid-7">
+          <div className="slot-grid slot-grid-7 slot-grid-8">
             {SLOT_DEFS.map((slotDef) => {
               const item = slots[slotDef.key] ? itemsById.get(slots[slotDef.key]!) : null;
               const isLocked = Boolean(lockedSlots[slotDef.key]);

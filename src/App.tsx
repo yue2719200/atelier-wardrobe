@@ -503,7 +503,7 @@ export const App: React.FC = () => {
     if (!mode) return;
     const up = await uploadGarmentImage(mode, blob);
     const sigOf = (s: OutfitSlots) =>
-      (['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
+      (['outerwear', 'midlayer', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
         .map((k) => `${k}:${s[k] || ''}`)
         .join('|');
     const targetSig = sigOf(targetSlots);
@@ -647,7 +647,7 @@ export const App: React.FC = () => {
       return;
     }
     const sigOf = (s: OutfitSlots) =>
-      (['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
+      (['outerwear', 'midlayer', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
         .map((k) => `${k}:${s[k] || ''}`)
         .join('|');
     const targetSig = sigOf(opts.slots);

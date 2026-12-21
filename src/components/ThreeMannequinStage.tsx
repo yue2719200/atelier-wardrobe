@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FlipHorizontal2,
+  Layers,
   Pause,
   Play,
   RotateCcw,
@@ -46,6 +47,8 @@ interface AnimatedGarmentEntry {
   itemId: string;
   slot: keyof OutfitSlots;
   holder: THREE.Group;
+  frontMat: THREE.MeshBasicMaterial;
+  baseX: number;
   baseY: number;
   baseScale: number;
   startTime: number;
@@ -55,22 +58,32 @@ const BASE_SLOT_LAYOUTS: Record<keyof OutfitSlots, SlotLayoutConfig> = {
   outerwear: {
     y: 0.34,
     x: 0,
-    zFront: 0.255,
-    zBack: -0.255,
+    zFront: 0.275,
+    zBack: -0.275,
     maxWidth: 0.96,
     maxHeight: 0.92,
     curveArc: 0.34,
     renderOrder: 6,
   },
+  midlayer: {
+    y: 0.36,
+    x: 0,
+    zFront: 0.23,
+    zBack: -0.23,
+    maxWidth: 0.88,
+    maxHeight: 0.83,
+    curveArc: 0.33,
+    renderOrder: 5,
+  },
   top: {
     y: 0.37,
     x: 0,
-    zFront: 0.195,
-    zBack: -0.195,
-    maxWidth: 0.84,
-    maxHeight: 0.78,
-    curveArc: 0.32,
-    renderOrder: 5,
+    zFront: 0.185,
+    zBack: -0.185,
+    maxWidth: 0.82,
+    maxHeight: 0.76,
+    curveArc: 0.31,
+    renderOrder: 4,
   },
   bottom: {
     y: -0.37,
@@ -80,7 +93,7 @@ const BASE_SLOT_LAYOUTS: Record<keyof OutfitSlots, SlotLayoutConfig> = {
     maxWidth: 0.64,
     maxHeight: 0.96,
     curveArc: 0.22,
-    renderOrder: 4,
+    renderOrder: 3,
   },
   socks: {
     y: -0.89,
@@ -90,7 +103,7 @@ const BASE_SLOT_LAYOUTS: Record<keyof OutfitSlots, SlotLayoutConfig> = {
     maxWidth: 0.36,
     maxHeight: 0.3,
     curveArc: 0.14,
-    renderOrder: 3,
+    renderOrder: 2,
   },
   shoes: {
     y: -1.11,
@@ -105,8 +118,8 @@ const BASE_SLOT_LAYOUTS: Record<keyof OutfitSlots, SlotLayoutConfig> = {
   scarf_hat: {
     y: 0.64,
     x: 0,
-    zFront: 0.295,
-    zBack: -0.285,
+    zFront: 0.315,
+    zBack: -0.305,
     maxWidth: 0.48,
     maxHeight: 0.56,
     curveArc: 0.32,
@@ -348,6 +361,7 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
   const canvasDomRef = useRef<HTMLCanvasElement | null>(null);
   const [autoSpin, setAutoSpin] = useState(false);
   const [showMannequin, setShowMannequin] = useState(true);
+  const [layeredSpread, setLayeredSpread] = useState(false);
   const [angleDeg, setAngleDeg] = useState(0);
 
   // 实时版型微调抽屉状态
@@ -364,6 +378,8 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
   const camDistRef = useRef(3.98);
   const autoSpinRef = useRef(autoSpin);
   autoSpinRef.current = autoSpin;
+  const layeredSpreadRef = useRef(layeredSpread);
+  layeredSpreadRef.current = layeredSpread;
 
   const mannequinGroupRef = useRef<THREE.Group | null>(null);
   const garmentsGroupRef = useRef<THREE.Group | null>(null);
@@ -377,6 +393,7 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
       'shoes',
       'bottom',
       'top',
+      'midlayer',
       'outerwear',
       'scarf_hat',
       'bag_acc',
@@ -385,6 +402,11 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
       .map((k) => ({ slot: k, item: slots[k] ? itemsById.get(slots[k]!) : undefined }))
       .filter((x): x is { slot: keyof OutfitSlots; item: GarmentItem } => Boolean(x.item));
   }, [slots, itemsById]);
+
+  const upperLayerCount = useMemo(
+    () => [slots.top, slots.midlayer, slots.outerwear].filter(Boolean).length,
+    [slots.top, slots.midlayer, slots.outerwear]
+  );
 
   const missingBackItems = useMemo(
     () => activeItems.filter((x) => !x.item.backImageId).map((x) => x.item),
@@ -655,7 +677,8 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
         dustPoints.position.y = Math.sin(now * 0.0008) * 0.04;
       }
 
-      // 逐层弹簧上身动画
+      // 逐层弹簧上身动画 + 叠穿展开平滑错位插值
+      const spreadOn = layeredSpreadRef.current;
       for (const entry of animatedEntriesRef.current) {
         const elapsed = now - entry.startTime;
         if (elapsed < 0) {
@@ -663,14 +686,42 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
           continue;
         }
         const dur = reduceMotion ? 1 : 460;
+        const ov = liveFitOverrideRef.current.get(entry.itemId);
+        const targetScale = ov?.scale ?? entry.baseScale;
+        const spreadX =
+          spreadOn && entry.slot === 'top'
+            ? -0.25
+            : spreadOn && entry.slot === 'outerwear'
+              ? 0.27
+              : 0;
+        const spreadY =
+          spreadOn && entry.slot === 'top'
+            ? 0.02
+            : spreadOn && entry.slot === 'midlayer'
+              ? -0.02
+              : 0;
+        const targetX = entry.baseX + spreadX;
+        const targetY = entry.baseY + (ov?.yOffset ?? 0) + spreadY;
+
         if (elapsed < dur) {
           const p = Math.min(1, elapsed / dur);
           const eased = easeOutBack(p);
-          const ov = liveFitOverrideRef.current.get(entry.itemId);
-          const targetScale = ov?.scale ?? entry.baseScale;
-          const targetY = entry.baseY + (ov?.yOffset ?? 0);
           entry.holder.scale.setScalar(targetScale * (0.72 + 0.28 * eased));
           entry.holder.position.y = targetY + (1 - Math.min(1, p * 1.15)) * 0.12;
+          entry.holder.position.x += (targetX - entry.holder.position.x) * 0.16;
+        } else {
+          entry.holder.position.x += (targetX - entry.holder.position.x) * 0.14;
+          entry.holder.position.y += (targetY - entry.holder.position.y) * 0.14;
+        }
+
+        const targetOpacity =
+          spreadOn && entry.slot === 'outerwear'
+            ? 0.86
+            : spreadOn && entry.slot === 'midlayer'
+              ? 0.94
+              : 1;
+        if (Math.abs(entry.frontMat.opacity - targetOpacity) > 0.005) {
+          entry.frontMat.opacity += (targetOpacity - entry.frontMat.opacity) * 0.16;
         }
       }
 
@@ -858,6 +909,8 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
             itemId: item.id,
             slot,
             holder,
+            frontMat,
+            baseX: cfg.x,
             baseY: cfg.y,
             baseScale: savedScale,
             startTime: baseStart + idx * 55,
@@ -937,6 +990,16 @@ export const ThreeMannequinStage: React.FC<ThreeMannequinStageProps> = ({
           >
             <FlipHorizontal2 size={12} /> 背面
           </button>
+          {upperLayerCount >= 2 && (
+            <button
+              type="button"
+              className={`hud-btn ${layeredSpread ? 'active' : ''}`}
+              onClick={() => setLayeredSpread((v) => !v)}
+              title="将内搭、中层与外套轻微错位展开，一眼看清叠穿配色与层次比例"
+            >
+              <Layers size={12} /> 叠穿展开
+            </button>
+          )}
           <button
             type="button"
             className={`hud-btn ${autoSpin ? 'active' : ''}`}

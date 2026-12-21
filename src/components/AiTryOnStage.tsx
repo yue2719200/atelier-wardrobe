@@ -67,9 +67,24 @@ const SCENE_OPTIONS: { key: TryOnSceneMode; label: string }[] = [
   { key: 'business_window', label: '商务落地窗' },
 ];
 
+const LAYERING_QUICK_TAGS: { label: string; text: string }[] = [
+  { label: '外套敞开露内搭', text: '外套敞开不拉拉链露出内搭与中层层次' },
+  { label: '下摆露白T边', text: '内搭T恤下摆自然露出2-3cm白边增加层次' },
+  { label: '露衬衫领/袖口', text: '中层衬衫领口与袖口从外层自然叠露' },
+  { label: '内搭扎裤腰', text: '内搭上衣下摆扎进裤腰拉高腰线' },
+  { label: '卷裤脚露中筒袜', text: '裤脚微卷露出中筒袜与鞋面衔接' },
+  { label: '围巾绕颈垂坠', text: '围巾自然绕颈搭在外套领口外侧' },
+];
+
+const LAYER_BADGE: Partial<Record<keyof OutfitSlots, string>> = {
+  top: '内搭',
+  midlayer: '中层',
+  outerwear: '外套',
+};
+
 function slotsSignature(slots?: OutfitSlots): string {
   const s = slots || {};
-  return (['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
+  return (['outerwear', 'midlayer', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
     .map((k) => `${k}:${s[k] || ''}`)
     .join('|');
 }
@@ -120,6 +135,7 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
 }) => {
   const [viewMode, setViewMode] = useState<TryOnViewMode>('front');
   const [scene, setScene] = useState<TryOnSceneMode>('editorial_warm');
+  const [selectedLayerTags, setSelectedLayerTags] = useState<string[]>([]);
   const [customNote, setCustomNote] = useState('');
   const [dispatching, setDispatching] = useState(false);
   const [savingCloud, setSavingCloud] = useState(false);
@@ -132,8 +148,9 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
 
   const activeItems = useMemo(() => {
     const order: (keyof OutfitSlots)[] = [
-      'outerwear',
       'top',
+      'midlayer',
+      'outerwear',
       'bottom',
       'socks',
       'shoes',
@@ -207,13 +224,14 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
     }
     setDispatching(true);
     setErrorMsg(null);
+    const mergedNote = [...selectedLayerTags, customNote.trim()].filter(Boolean).join('；');
     try {
       await onDispatchOutfitTryOn({
         slots,
         outfit: matchedOutfit ?? undefined,
         viewMode,
         scene,
-        customNote: customNote.trim() || undefined,
+        customNote: mergedNote || undefined,
       });
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : '派发云端画图任务失败');
@@ -373,8 +391,9 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
             </p>
             {activeItems.length > 0 && (
               <div className="ai-preview-strip">
-                {activeItems.map(({ item }) => (
-                  <div key={item.id} className="ai-strip-chip">
+                {activeItems.map(({ slot, item }) => (
+                  <div key={`${slot}-${item.id}`} className="ai-strip-chip">
+                    {LAYER_BADGE[slot] && <em className="ai-layer-tag">{LAYER_BADGE[slot]}</em>}
                     <GarmentImage mode={mode} imageId={item.frontImageId} alt={item.name} />
                     <span>{item.subCategory}</span>
                   </div>
@@ -439,8 +458,9 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
                     <span>本人照</span>
                   </div>
                 )}
-                {activeItems.map(({ item }) => (
-                  <div key={item.id} className="ai-strip-chip">
+                {activeItems.map(({ slot, item }) => (
+                  <div key={`${slot}-${item.id}`} className="ai-strip-chip">
+                    {LAYER_BADGE[slot] && <em className="ai-layer-tag">{LAYER_BADGE[slot]}</em>}
                     <GarmentImage mode={mode} imageId={item.frontImageId} alt={item.name} />
                     <span>{item.subCategory}</span>
                   </div>
@@ -494,6 +514,31 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
                 {s.label}
               </button>
             ))}
+          </div>
+        </div>
+
+        <div className="ai-ctrl-row">
+          <div className="tag-wrap mobile-scroll-row ai-layering-chips">
+            {LAYERING_QUICK_TAGS.map((tag) => {
+              const active = selectedLayerTags.includes(tag.text);
+              return (
+                <button
+                  key={tag.label}
+                  type="button"
+                  className={`tiny-chip ${active ? 'active' : ''}`}
+                  onClick={() =>
+                    setSelectedLayerTags((prev) =>
+                      prev.includes(tag.text)
+                        ? prev.filter((x) => x !== tag.text)
+                        : [...prev, tag.text]
+                    )
+                  }
+                >
+                  {active ? '✓ ' : '+ '}
+                  {tag.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
