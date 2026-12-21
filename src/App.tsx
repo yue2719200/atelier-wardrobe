@@ -714,8 +714,12 @@ export const App: React.FC = () => {
     );
   };
 
-  /** 一键派单给电脑 Antigravity 将单件实拍洗成高定纯白棚拍透明 WebP */
-  const handleDispatchGarmentWash = async (item: GarmentItem, side: 'front' | 'back' = 'front') => {
+  /** 一键派单给电脑 Antigravity 将单件实拍修图/洗成高定纯白棚拍透明 WebP 并可选自动识别填充属性 */
+  const handleDispatchGarmentWash = async (
+    item: GarmentItem,
+    side: 'front' | 'back' = 'front',
+    opts?: { customNote?: string; autoFillMeta?: boolean }
+  ) => {
     if (mode !== 'cloud') {
       showToast('请先切换到 Cloudflare 云同步模式再派单洗图');
       return;
@@ -725,15 +729,17 @@ export const App: React.FC = () => {
       garmentId: item.id,
       garmentName: `${item.name}(${side === 'back' ? '背面' : '正面'})`,
       garmentSide: side,
+      customNote: opts?.customNote,
+      autoFillMeta: opts?.autoFillMeta !== false,
     });
     prevJobStatusRef.current.set(res.job.id, res.job.status);
     await refreshRenderJobs();
     showToast(
       res.deduplicated
-        ? `「${item.name}」已在棚拍洗图队列中`
+        ? `「${item.name}」已在修图洗图队列中`
         : bridgeOnline
-          ? `已派单给电脑 Antigravity 洗图「${item.name}」，洗完自动替换高清棚拍图！`
-          : `已加入云端洗图队列：电脑开机启动 Antigravity 后自动洗完回传！`
+          ? `已派单给电脑修图「${item.name}」${opts?.autoFillMeta !== false ? '并自动识图填标签' : ''}，完成后自动刷新！`
+          : `已加入云端修图队列：电脑开机启动 Antigravity 后自动修完回传！`
     );
   };
 

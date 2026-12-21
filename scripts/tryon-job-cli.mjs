@@ -395,15 +395,20 @@ function buildSuggestedPrompt(payload, downloadedFiles) {
   if (job.kind === 'garment_wash' && garment) {
     const sideLabel = job.garmentSide === 'back' ? 'BACK view (rear side)' : 'FRONT view';
     const srcPath = downloadedFiles.source || '';
+    const extraWashNote = [job.customNote, garment.note].filter(Boolean).join('; ');
     return [
       `Transform the garment shown in reference image (${srcPath}) into an ultra-clean, high-fashion luxury e-commerce studio product photograph (${sideLabel}).`,
-      `Garment details: ${garment.colorName || ''} ${garment.brand || ''} ${garment.subCategory || ''} (${garment.name || ''})${garment.material ? `, material: ${garment.material}` : ''}${garment.note ? `, fit & cut note: ${garment.note}` : ''}.`,
+      `Current metadata (may be incomplete/default — trust the actual reference photo first): ${garment.colorName || ''} ${garment.brand || ''} ${garment.subCategory || ''} (${garment.name || ''})${garment.material ? `, material: ${garment.material}` : ''}.`,
+      extraWashNote ? `EXACT USER RETOUCH / WASH INSTRUCTIONS (MUST OBEY): ${extraWashNote}` : '',
       `CRITICAL RULES:`,
-      `1. Faithfully preserve the exact color, fabric texture, pattern, stitching, buttons/zippers, pockets, silhouette, and brand logo from the reference photo. If the reference is only a partial/cropped detail shot, seamlessly reconstruct the complete full-length garment matching the stated silhouette/cut note and exact fabric texture.`,
-      `2. Render as a crisp 3D ghost-mannequin / invisible-mannequin studio garment photo with natural structured drape, centered in frame with 10% clean margin.`,
-      `3. Pure solid #FFFFFF white background, completely free of hangers, mannequins, human hands, shadows clutter, floors, text, or watermarks.`,
-      `4. Aspect ratio 3:4 portrait, editorial studio softbox lighting.`,
-    ].join('\n');
+      `1. Faithfully preserve the exact garment color, fabric weave/texture, pattern, collar, cuffs, buttons/zippers, pockets, silhouette, and embroidered/printed brand logo from the reference photo. If the reference is only a partial/cropped detail shot, seamlessly reconstruct the complete full-length garment matching the fabric texture and user instructions.`,
+      `2. ALWAYS cleanly remove any hanging paper price tags, tag strings, plastic barbs, hangers, security clips, dust, and store watermarks, seamlessly reconstructing the clean matching garment fabric and buttons underneath.`,
+      `3. Render as a crisp 3D ghost-mannequin / invisible-mannequin studio garment photo with neat, smoothed, balanced natural drape, centered in frame with 10% clean margin.`,
+      `4. Pure solid #FFFFFF white background, completely free of shadows clutter, floors, hands, text, or watermarks.`,
+      `5. Aspect ratio 3:4 portrait, editorial studio softbox lighting.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   const genderMap = {
@@ -578,11 +583,23 @@ async function cmdComplete(cfg, jobId, imagePath, caption) {
 
   const workDir = path.join(cfg.workspaceDir, '.tryon-work', jobId);
   const manifestPath = path.join(workDir, 'job.json');
+  const resultJsonPath = path.join(workDir, 'result.json');
   let jobKind = 'outfit_tryon';
+  let autoMeta = undefined;
   if (fs.existsSync(manifestPath)) {
     try {
       const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
       jobKind = m.job?.kind || 'outfit_tryon';
+    } catch {
+      // ignore
+    }
+  }
+  if (fs.existsSync(resultJsonPath)) {
+    try {
+      const r = JSON.parse(fs.readFileSync(resultJsonPath, 'utf8'));
+      if (r.autoMeta && typeof r.autoMeta === 'object') {
+        autoMeta = r.autoMeta;
+      }
     } catch {
       // ignore
     }
@@ -605,6 +622,7 @@ async function cmdComplete(cfg, jobId, imagePath, caption) {
         imageBase64: processed.buffer.toString('base64'),
         contentType: processed.contentType,
         caption: caption || (isWash ? 'Antigravity 棚拍白底洗图' : 'Antigravity 真实试穿大片'),
+        ...(autoMeta ? { autoMeta } : {}),
       }),
       timeoutMs: 35000,
     },

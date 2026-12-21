@@ -62,6 +62,7 @@ interface RenderJob {
   garmentId?: string;
   garmentName?: string;
   garmentSide?: 'front' | 'back';
+  autoFillMeta?: boolean;
 }
 
 interface RenderQueueRecord {
@@ -633,6 +634,19 @@ export default {
             imageBase64?: string;
             contentType?: string;
             caption?: string;
+            autoMeta?: {
+              name?: string;
+              category?: string;
+              subCategory?: string;
+              brand?: string;
+              colorName?: string;
+              colorHex?: string;
+              seasons?: string[];
+              tempRange?: string[];
+              thickness?: string;
+              material?: string;
+              styles?: string[];
+            };
           } | null;
           if (!body?.imageBase64) {
             return json({ error: '缺少 imageBase64 图像数据' }, 400);
@@ -701,23 +715,91 @@ export default {
             const itemIdx = items.findIndex((it) => it.id === target.garmentId);
             if (itemIdx >= 0) {
               const side = target.garmentSide === 'back' ? 'back' : 'front';
+              const cur = items[itemIdx];
+              const nextItem: Record<string, unknown> = {
+                ...cur,
+                updatedAt: nowIso,
+              };
               if (side === 'back') {
-                replacedOldId = items[itemIdx].backImageId;
-                items[itemIdx] = {
-                  ...items[itemIdx],
-                  backImageId: newImgId,
-                  backSize: bytes.byteLength,
-                  updatedAt: nowIso,
-                };
+                replacedOldId = cur.backImageId;
+                nextItem.backImageId = newImgId;
+                nextItem.backSize = bytes.byteLength;
               } else {
-                replacedOldId = items[itemIdx].frontImageId;
-                items[itemIdx] = {
-                  ...items[itemIdx],
-                  frontImageId: newImgId,
-                  frontSize: bytes.byteLength,
-                  updatedAt: nowIso,
-                };
+                replacedOldId = cur.frontImageId;
+                nextItem.frontImageId = newImgId;
+                nextItem.frontSize = bytes.byteLength;
               }
+
+              // 若开启自动识图填充且电脑端回传了 autoMeta，智能补全品牌/品类/颜色/季节/适温/材质/风格/名称
+              // 绝不覆盖用户手填的收纳位置、尺码、单价、数量、购入日期、穿次与个人备注
+              if (target.autoFillMeta !== false && body.autoMeta && typeof body.autoMeta === 'object') {
+                const m = body.autoMeta;
+                const validCats = new Set([
+                  'outerwear',
+                  'top',
+                  'bottom',
+                  'socks',
+                  'shoes',
+                  'scarf_hat',
+                  'bag_acc',
+                  'innerwear',
+                ]);
+                const validSeasons = new Set(['spring', 'summer', 'autumn', 'winter']);
+                const validTemps = new Set(['freezing', 'cool', 'mild', 'hot']);
+                const validThick = new Set(['thin', 'medium', 'thick']);
+                const validStyles = new Set([
+                  'minimal',
+                  'commute',
+                  'casual',
+                  'sport',
+                  'street',
+                  'vintage',
+                  'outdoor',
+                ]);
+
+                if (typeof m.category === 'string' && validCats.has(m.category)) {
+                  nextItem.category = m.category;
+                }
+                if (typeof m.subCategory === 'string' && m.subCategory.trim()) {
+                  nextItem.subCategory = m.subCategory.trim().slice(0, 32);
+                }
+                if (
+                  typeof m.brand === 'string' &&
+                  m.brand.trim() &&
+                  m.brand.trim() !== '未填品牌'
+                ) {
+                  nextItem.brand = m.brand.trim().slice(0, 48);
+                }
+                if (typeof m.colorName === 'string' && m.colorName.trim()) {
+                  nextItem.colorName = m.colorName.trim().slice(0, 20);
+                }
+                if (typeof m.colorHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(m.colorHex.trim())) {
+                  nextItem.colorHex = m.colorHex.trim();
+                }
+                if (Array.isArray(m.seasons)) {
+                  const s = m.seasons.filter((x) => typeof x === 'string' && validSeasons.has(x));
+                  if (s.length > 0) nextItem.seasons = Array.from(new Set(s));
+                }
+                if (Array.isArray(m.tempRange)) {
+                  const t = m.tempRange.filter((x) => typeof x === 'string' && validTemps.has(x));
+                  if (t.length > 0) nextItem.tempRange = Array.from(new Set(t));
+                }
+                if (typeof m.thickness === 'string' && validThick.has(m.thickness)) {
+                  nextItem.thickness = m.thickness;
+                }
+                if (typeof m.material === 'string' && m.material.trim()) {
+                  nextItem.material = m.material.trim().slice(0, 40);
+                }
+                if (Array.isArray(m.styles)) {
+                  const st = m.styles.filter((x) => typeof x === 'string' && validStyles.has(x));
+                  if (st.length > 0) nextItem.styles = Array.from(new Set(st));
+                }
+                if (typeof m.name === 'string' && m.name.trim()) {
+                  nextItem.name = m.name.trim().slice(0, 64);
+                }
+              }
+
+              items[itemIdx] = nextItem;
               catalog.items = items;
             }
           }
@@ -957,6 +1039,7 @@ export default {
           garmentId?: string;
           garmentName?: string;
           garmentSide?: 'front' | 'back';
+          autoFillMeta?: boolean;
         } | null;
 
         const kind = body?.kind === 'garment_wash' ? 'garment_wash' : 'outfit_tryon';
@@ -1004,6 +1087,7 @@ export default {
           garmentId: body?.garmentId,
           garmentName: body?.garmentName ? String(body.garmentName).slice(0, 80) : undefined,
           garmentSide: body?.garmentSide === 'back' ? 'back' : 'front',
+          autoFillMeta: kind === 'garment_wash' ? body?.autoFillMeta !== false : undefined,
         };
         await saveRenderQueue(env, [newJob, ...jobs]);
         return json({ ok: true, job: newJob });

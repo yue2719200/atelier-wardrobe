@@ -79,6 +79,19 @@ interface SideWorkspace {
   tolerance: number;
 }
 
+interface WashDispatchOptions {
+  customNote?: string;
+  autoFillMeta?: boolean;
+}
+
+const WASH_QUICK_TAGS: { label: string; text: string }[] = [
+  { label: '去吊牌/挂绳', text: '彻底去除衣服上的纸质吊牌与挂绳，无痕补全底下布料' },
+  { label: '去衣架/水印', text: '去除衣架、防盗扣及电商水印文字' },
+  { label: '熨平拉整下摆', text: '熨平明显褶皱并把下摆整理平顺自然' },
+  { label: '局部图补全整件', text: '按原面料纹理将残缺局部图补全为完整整件衣物' },
+  { label: '尽量保原图细节', text: '尽量保留原图版型、Logo、纽扣与走线细节不变' },
+];
+
 interface CutoutEditorModalProps {
   mode: StorageMode;
   aiSettings: AiSettings;
@@ -89,7 +102,11 @@ interface CutoutEditorModalProps {
   initialSide?: SideKey;
   onClose: () => void;
   onSave: (item: GarmentItem, removedImageIds: string[]) => Promise<void>;
-  onDispatchGarmentWash: (item: GarmentItem, side: 'front' | 'back') => Promise<void>;
+  onDispatchGarmentWash: (
+    item: GarmentItem,
+    side: 'front' | 'back',
+    opts?: WashDispatchOptions
+  ) => Promise<void>;
   onHidePresetBrand: (brandId: string, brandName: string) => void;
   onRestorePresetBrand: (brandId: string) => void;
   onRestoreAllBrands: () => void;
@@ -146,6 +163,14 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
   const [webSearching, setWebSearching] = useState(false);
   const [webPickingUrl, setWebPickingUrl] = useState<string | null>(null);
   const [webSearchErr, setWebSearchErr] = useState<string | null>(null);
+
+  // V1.9.1 显眼电脑修图/洗图要求输入条与自动识图回填开关
+  const [washTags, setWashTags] = useState<string[]>([
+    WASH_QUICK_TAGS[0].text,
+    WASH_QUICK_TAGS[1].text,
+  ]);
+  const [washPrompt, setWashPrompt] = useState('');
+  const [washAutoMeta, setWashAutoMeta] = useState(true);
 
   // 衣物基础分类与管理字段
   const [category, setCategory] = useState<CategoryKey>(existingItem?.category ?? 'top');
@@ -417,7 +442,11 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
       setErrorMsg(`请先上传衣物${activeSide === 'back' ? '背面' : '正面'}图片`);
       return;
     }
-    await handleSubmit(activeSide);
+    const mergedWashNote = [...washTags, washPrompt.trim()].filter(Boolean).join('；');
+    await handleSubmit(activeSide, {
+      customNote: mergedWashNote || undefined,
+      autoFillMeta: washAutoMeta,
+    });
   };
 
   const handleAiAutoTag = async () => {
@@ -623,7 +652,10 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
     }
   };
 
-  const handleSubmit = async (dispatchWashSide?: SideKey) => {
+  const handleSubmit = async (
+    dispatchWashSide?: SideKey,
+    washOpts?: WashDispatchOptions
+  ) => {
     if (!sides.front.workCanvas && !sides.front.existingImageId) {
       setErrorMsg('请先上传或拍摄衣物「正面」图片');
       setActiveSide('front');
@@ -692,7 +724,7 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
 
       await onSave(item, removedImagesRef.current);
       if (dispatchWashSide && mode === 'cloud') {
-        await onDispatchGarmentWash(item, dispatchWashSide);
+        await onDispatchGarmentWash(item, dispatchWashSide, washOpts);
       }
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : '保存衣物失败');
@@ -1089,6 +1121,64 @@ export const CutoutEditorModal: React.FC<CutoutEditorModalProps> = ({
                     </label>
                   )}
                 </div>
+                {/* V1.9.1 显眼电脑修图/棚拍洗图指令框 + 自动识图填充开关 */}
+                {mode === 'cloud' && (
+                  <div className="wash-dispatch-box">
+                    <div className="wash-dispatch-head">
+                      <strong>
+                        <Laptop size={13} /> 派电脑 Antigravity 修图 / 棚拍洗图（{activeSide === 'back' ? '背面' : '正面'}）
+                      </strong>
+                    </div>
+                    <div className="tag-wrap">
+                      {WASH_QUICK_TAGS.map((t) => {
+                        const active = washTags.includes(t.text);
+                        return (
+                          <button
+                            key={t.label}
+                            type="button"
+                            className={`tiny-chip ${active ? 'active' : ''}`}
+                            onClick={() =>
+                              setWashTags((prev) =>
+                                prev.includes(t.text)
+                                  ? prev.filter((x) => x !== t.text)
+                                  : [...prev, t.text]
+                              )
+                            }
+                          >
+                            {active ? '✓ ' : '+ '}
+                            {t.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="wash-prompt-row">
+                      <input
+                        type="text"
+                        className="input-field"
+                        placeholder="写额外修图要求：如 去掉胸前蓝色吊牌、把下摆拉平、补全裤腿…"
+                        value={washPrompt}
+                        onChange={(e) => setWashPrompt(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary btn-shimmer"
+                        disabled={Boolean(aiStatus) || saving}
+                        onClick={handleDispatchCloudStudioWash}
+                      >
+                        <Laptop size={13} />
+                        <span>{saving ? '提交中…' : '保存并派电脑修图'}</span>
+                      </button>
+                    </div>
+                    <label className="wash-meta-check">
+                      <input
+                        type="checkbox"
+                        checked={washAutoMeta}
+                        onChange={(e) => setWashAutoMeta(e.target.checked)}
+                      />
+                      <span>修图同时让电脑自动识别并填好品牌（亮官方标）、颜色、品类、季节与材质</span>
+                    </label>
+                  </div>
+                )}
               </div>
             )}
           </div>

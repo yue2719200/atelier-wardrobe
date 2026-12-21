@@ -4777,3 +4777,90 @@ html[data-theme='dark'] .hero-empty-state {
   opacity: 0.28;
   cursor: not-allowed;
 }
+
+/* ==================== V1.9.1 电脑修图要求输入条与衣橱快捷修图弹窗 ==================== */
+.wash-dispatch-box {
+  margin-top: 8px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wash-dispatch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.wash-dispatch-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+}
+
+.wash-prompt-row {
+  display: flex;
+  gap: 6px;
+}
+
+.wash-prompt-row .input-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.wash-meta-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.wash-meta-check input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.wash-modal-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.wash-modal-thumb {
+  width: 68px;
+  height: 82px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.wash-modal-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 780px) {
+  .wash-prompt-row {
+    flex-direction: column;
+  }
+}

@@ -9,6 +9,7 @@ import {
   EyeOff,
   FlipHorizontal2,
   Images,
+  Laptop,
   Loader2,
   Lock,
   MapPin,
@@ -33,7 +34,15 @@ import type {
 import { CATEGORIES, CATEGORY_MAP, GARMENT_STATUSES, SEASONS, STATUS_MAP } from '../data/taxonomy';
 import { GarmentImage } from './GarmentImage';
 import { BrandLogo } from './BrandLogo';
-import { AnimatedNumber, EASE_EDITORIAL, SpotlightCard } from './MotionPrimitives';
+import { AnimatedNumber, EASE_EDITORIAL, MotionModal, SpotlightCard } from './MotionPrimitives';
+
+const QUICK_WASH_TAGS: { label: string; text: string }[] = [
+  { label: '去吊牌/挂绳', text: '彻底去除衣服上的纸质吊牌与挂绳，无痕补全底下布料' },
+  { label: '去衣架/水印', text: '去除衣架、防盗扣及电商水印文字' },
+  { label: '熨平拉整下摆', text: '熨平明显褶皱并把下摆整理平顺自然' },
+  { label: '局部图补全整件', text: '按原面料纹理将残缺局部图补全为完整整件衣物' },
+  { label: '尽量保原图细节', text: '尽量保留原图版型、Logo、纽扣与走线细节不变' },
+];
 
 interface ClosetViewProps {
   mode: StorageMode;
@@ -45,7 +54,11 @@ interface ClosetViewProps {
   onDelete: (item: GarmentItem) => void;
   onTryOn3D: (item: GarmentItem) => void;
   onQuickStatusChange: (item: GarmentItem, nextStatus: GarmentStatus) => Promise<void>;
-  onDispatchGarmentWash: (item: GarmentItem, side: 'front' | 'back') => Promise<void>;
+  onDispatchGarmentWash: (
+    item: GarmentItem,
+    side: 'front' | 'back',
+    opts?: { customNote?: string; autoFillMeta?: boolean }
+  ) => Promise<void>;
   onCancelRenderJob: (jobId: string) => Promise<void>;
   onSeedDemo: () => Promise<void>;
 }
@@ -74,6 +87,41 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
   const [seeding, setSeeding] = useState(false);
+
+  // V1.9.1 衣橱卡片快捷修图/洗棚拍图与自动识图弹窗状态
+  const [washTarget, setWashTarget] = useState<{
+    item: GarmentItem;
+    side: 'front' | 'back';
+  } | null>(null);
+  const [washTags, setWashTags] = useState<string[]>([
+    QUICK_WASH_TAGS[0].text,
+    QUICK_WASH_TAGS[1].text,
+  ]);
+  const [washCustomNote, setWashCustomNote] = useState('');
+  const [washAutoMeta, setWashAutoMeta] = useState(true);
+  const [washSubmitting, setWashSubmitting] = useState(false);
+
+  const openQuickWashModal = (item: GarmentItem, side: 'front' | 'back') => {
+    setWashTarget({ item, side });
+    setWashTags([QUICK_WASH_TAGS[0].text, QUICK_WASH_TAGS[1].text]);
+    setWashCustomNote('');
+    setWashAutoMeta(true);
+  };
+
+  const handleConfirmQuickWash = async () => {
+    if (!washTarget) return;
+    setWashSubmitting(true);
+    try {
+      const merged = [...washTags, washCustomNote.trim()].filter(Boolean).join('；');
+      await onDispatchGarmentWash(washTarget.item, washTarget.side, {
+        customNote: merged || undefined,
+        autoFillMeta: washAutoMeta,
+      });
+      setWashTarget(null);
+    } finally {
+      setWashSubmitting(false);
+    }
+  };
 
   const activeAdvancedFilterCount =
     (brandFilter !== 'all' ? 1 : 0) +
@@ -592,7 +640,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                       onClick={() =>
                         activeWashJob
                           ? onCancelRenderJob(activeWashJob.id)
-                          : onDispatchGarmentWash(
+                          : openQuickWashModal(
                               item,
                               isFlipped && item.backImageId ? 'back' : 'front'
                             )
@@ -600,9 +648,9 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                       title={
                         activeWashJob
                           ? '点击取消本次棚拍洗图任务'
-                          : '派给电脑 Antigravity 洗成高定棚拍白底图'
+                          : '派电脑 Antigravity 修图（去吊牌/洗棚拍图）并自动识别品牌颜色'
                       }
-                      aria-label={activeWashJob ? '取消棚拍洗图' : '派电脑洗棚拍图'}
+                      aria-label={activeWashJob ? '取消棚拍洗图' : '派电脑修图与识图'}
                     >
                       {activeWashJob ? <X size={13} /> : <Wand2 size={13} />}
                     </button>
@@ -632,6 +680,125 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
           </AnimatePresence>
         </motion.div>
       )}
+
+      {/* V1.9.1 衣橱卡片点击魔法棒弹出的修图指令与自动识图弹窗 */}
+      <AnimatePresence>
+        {washTarget && (
+          <MotionModal size="sm" onClose={() => setWashTarget(null)}>
+            <div className="modal-header">
+              <div>
+                <h3>派电脑修图 · 棚拍洗图 & 自动识图</h3>
+                <p className="muted-xs">写一句修图要求（如去吊牌），电脑修好自动替换并补齐标签</p>
+              </div>
+              <button className="icon-btn" onClick={() => setWashTarget(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="wash-modal-preview">
+                <div className="wash-modal-thumb">
+                  <GarmentImage
+                    mode={mode}
+                    imageId={
+                      washTarget.side === 'back' && washTarget.item.backImageId
+                        ? washTarget.item.backImageId
+                        : washTarget.item.frontImageId
+                    }
+                    alt={washTarget.item.name}
+                  />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>{washTarget.item.name}</div>
+                  <div className="muted-xs mt-4">
+                    当前品牌：{washTarget.item.brand} · 颜色：{washTarget.item.colorName}
+                  </div>
+                  {washTarget.item.backImageId && (
+                    <div className="seg-group mt-6">
+                      <button
+                        type="button"
+                        className={`seg-btn ${washTarget.side === 'front' ? 'active' : ''}`}
+                        onClick={() => setWashTarget({ ...washTarget, side: 'front' })}
+                      >
+                        修正面图
+                      </button>
+                      <button
+                        type="button"
+                        className={`seg-btn ${washTarget.side === 'back' ? 'active' : ''}`}
+                        onClick={() => setWashTarget({ ...washTarget, side: 'back' })}
+                      >
+                        修背面图
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="form-section">
+                <label className="field-label">快捷修图选项（可多选）</label>
+                <div className="tag-wrap">
+                  {QUICK_WASH_TAGS.map((t) => {
+                    const active = washTags.includes(t.text);
+                    return (
+                      <button
+                        key={t.label}
+                        type="button"
+                        className={`mini-pill ${active ? 'active' : ''}`}
+                        onClick={() =>
+                          setWashTags((prev) =>
+                            prev.includes(t.text)
+                              ? prev.filter((x) => x !== t.text)
+                              : [...prev, t.text]
+                          )
+                        }
+                      >
+                        {active ? '✓ ' : '+ '}
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="form-section">
+                <label className="field-label">自定义修图要求（选填）</label>
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="如：去掉胸前蓝色吊牌和挂绳、把下摆拉平、补全成深蓝直筒长裤…"
+                  value={washCustomNote}
+                  onChange={(e) => setWashCustomNote(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && !washSubmitting && handleConfirmQuickWash()}
+                />
+              </div>
+
+              <label className="wash-meta-check">
+                <input
+                  type="checkbox"
+                  checked={washAutoMeta}
+                  onChange={(e) => setWashAutoMeta(e.target.checked)}
+                />
+                <span>
+                  修图回传时自动识别并填好<strong>品牌（亮官方标）、颜色、品类、季节、适温与材质</strong>（不覆盖你手填的价格/位置/尺码）
+                </span>
+              </label>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn" onClick={() => setWashTarget(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-shimmer"
+                disabled={washSubmitting}
+                onClick={handleConfirmQuickWash}
+              >
+                {washSubmitting ? <Loader2 size={14} className="spin" /> : <Laptop size={14} />}
+                <span>{washSubmitting ? '正在派单…' : '立即派电脑修图识图'}</span>
+              </button>
+            </div>
+          </MotionModal>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
