@@ -173,6 +173,32 @@ export interface AiSettings {
   visionModel?: string;
 }
 
+export type TryOnViewMode = 'front' | 'front_back' | 'three_view';
+export type TryOnSceneMode = 'studio_white' | 'editorial_warm' | 'street_natural' | 'business_window';
+
+/** Google Gemini API 原生多模态配置（仅存本机浏览器 localStorage，不上传 KV 或源码） */
+export interface GeminiSettings {
+  enabled: boolean;
+  apiKey: string;
+  baseUrl: string;
+  imageModel: string;
+  textModel: string;
+  gender: 'male' | 'female' | 'neutral';
+  heightCm?: number;
+  weightKg?: number;
+}
+
+export interface TryOnRenderRecord {
+  id: string;
+  imageDataUrl: string;
+  viewMode: TryOnViewMode;
+  scene: TryOnSceneMode;
+  modelUsed: string;
+  itemNames: string[];
+  caption?: string;
+  createdAt: string;
+}
+
 export interface OutfitSuggestion {
   id: string;
   title: string;

@@ -2,8 +2,10 @@ import type {
   AiSettings,
   CategoryKey,
   GarmentItem,
+  GeminiSettings,
   OutfitRecord,
   StorageMode,
+  TryOnRenderRecord,
   WardrobeCatalog,
   WeatherInfo,
 } from '../types';
@@ -13,6 +15,9 @@ const IDB_NAME = 'atelier_wardrobe_local_v1';
 const IDB_STORE_IMAGES = 'images';
 const LOCAL_CATALOG_KEY = 'atelier_local_catalog_v1';
 const AI_SETTINGS_KEY = 'atelier_ai_settings_v1';
+const GEMINI_SETTINGS_KEY = 'atelier_gemini_settings_v1';
+const TRYON_HISTORY_KEY = 'atelier_tryon_history_v1';
+const SELF_AVATAR_IDB_KEY = '__atelier_self_avatar_v1__';
 
 const blobUrlCache = new Map<string, string>();
 
@@ -434,6 +439,90 @@ export function loadAiSettings(): AiSettings {
 
 export function saveAiSettings(settings: AiSettings): void {
   localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(settings));
+}
+
+export const DEFAULT_GEMINI_SETTINGS: GeminiSettings = {
+  enabled: false,
+  apiKey: '',
+  baseUrl: 'https://generativelanguage.googleapis.com',
+  imageModel: 'gemini-2.5-flash-image',
+  textModel: 'gemini-2.5-flash',
+  gender: 'male',
+  heightCm: 175,
+  weightKg: 68,
+};
+
+export function loadGeminiSettings(): GeminiSettings {
+  try {
+    const raw = localStorage.getItem(GEMINI_SETTINGS_KEY);
+    if (raw) {
+      return { ...DEFAULT_GEMINI_SETTINGS, ...JSON.parse(raw) };
+    }
+  } catch {
+    // ignore
+  }
+  return { ...DEFAULT_GEMINI_SETTINGS };
+}
+
+export function saveGeminiSettings(settings: GeminiSettings): void {
+  localStorage.setItem(GEMINI_SETTINGS_KEY, JSON.stringify(settings));
+}
+
+/** 本机私密存储用户全身参考照（仅存本机浏览器 IndexedDB，绝不上云） */
+export async function saveSelfAvatarBlob(blob: Blob): Promise<string> {
+  await idbPutBlob(SELF_AVATAR_IDB_KEY, blob);
+  const old = blobUrlCache.get(SELF_AVATAR_IDB_KEY);
+  if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
+  const url = URL.createObjectURL(blob);
+  blobUrlCache.set(SELF_AVATAR_IDB_KEY, url);
+  return url;
+}
+
+export async function loadSelfAvatarBlob(): Promise<Blob | null> {
+  return idbGetBlob(SELF_AVATAR_IDB_KEY).catch(() => null);
+}
+
+export async function loadSelfAvatarUrl(): Promise<string | null> {
+  const cached = blobUrlCache.get(SELF_AVATAR_IDB_KEY);
+  if (cached) return cached;
+  const blob = await loadSelfAvatarBlob();
+  if (!blob) return null;
+  const url = URL.createObjectURL(blob);
+  blobUrlCache.set(SELF_AVATAR_IDB_KEY, url);
+  return url;
+}
+
+export async function deleteSelfAvatarBlob(): Promise<void> {
+  const old = blobUrlCache.get(SELF_AVATAR_IDB_KEY);
+  if (old && old.startsWith('blob:')) {
+    URL.revokeObjectURL(old);
+    blobUrlCache.delete(SELF_AVATAR_IDB_KEY);
+  }
+  await idbDeleteBlob(SELF_AVATAR_IDB_KEY).catch(() => {});
+}
+
+export function loadTryOnHistory(): TryOnRenderRecord[] {
+  try {
+    const raw = localStorage.getItem(TRYON_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveTryOnHistory(list: TryOnRenderRecord[]): void {
+  try {
+    localStorage.setItem(TRYON_HISTORY_KEY, JSON.stringify(list.slice(0, 8)));
+  } catch {
+    // localStorage 满时保留最近 3 张
+    try {
+      localStorage.setItem(TRYON_HISTORY_KEY, JSON.stringify(list.slice(0, 3)));
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export function calcStorageBytes(catalog: WardrobeCatalog): number {

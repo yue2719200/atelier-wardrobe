@@ -13,6 +13,7 @@ import {
 import type {
   AiSettings,
   GarmentItem,
+  GeminiSettings,
   OutfitRecord,
   OutfitSlots,
   OutfitSuggestion,
@@ -22,6 +23,7 @@ import type {
 } from '../types';
 import { OCCASION_OPTIONS } from '../data/taxonomy';
 import { generateAiStylistSuggestions, generateSmartSuggestions } from '../lib/recommender';
+import { geminiStylistSuggestions } from '../lib/gemini';
 import { GarmentImage } from './GarmentImage';
 import { AnimatedNumber, SpotlightCard } from './MotionPrimitives';
 
@@ -32,6 +34,7 @@ interface SuggestionsViewProps {
   wearLogs: WearLogEntry[];
   weather: WeatherInfo | null;
   aiSettings: AiSettings;
+  geminiSettings: GeminiSettings;
   onRefreshWeather: () => void;
   onApplySlotsToStudio: (slots: OutfitSlots, outfit?: OutfitRecord) => void;
   onDeleteOutfit: (id: string) => void;
@@ -46,6 +49,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   wearLogs,
   weather,
   aiSettings,
+  geminiSettings,
   onRefreshWeather,
   onApplySlotsToStudio,
   onDeleteOutfit,
@@ -67,16 +71,17 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
 
   const displaySuggestions = aiSuggestions.length > 0 ? aiSuggestions : ruleSuggestions;
 
+  const useGemini = Boolean(geminiSettings.enabled && geminiSettings.apiKey.trim());
+  const hasAnyAi = useGemini || Boolean(aiSettings.enabled && aiSettings.apiKey.trim());
+
   const handleAskAi = async () => {
     setAiError(null);
     setAiLoading(true);
     try {
-      const res = await generateAiStylistSuggestions(
-        aiSettings,
-        items,
-        weather,
-        aiPrompt.trim() || `今天打算${occasion}，请帮我搭配好看且合温度的衣服`
-      );
+      const prompt = aiPrompt.trim() || `今天打算${occasion}，请帮我搭配好看且合温度的衣服`;
+      const res = useGemini
+        ? await geminiStylistSuggestions(mode, geminiSettings, items, weather, prompt)
+        : await generateAiStylistSuggestions(aiSettings, items, weather, prompt);
       setAiSuggestions(res);
     } catch (e) {
       setAiError(e instanceof Error ? e.message : 'AI 造型师调用失败');
@@ -149,19 +154,21 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
             <Sparkles size={16} />
             <strong>AI 私人造型师</strong>
             <span className="muted-xs">
-              {aiSettings.enabled
-                ? `已接入 ${aiSettings.model}（按需调用你自己的 API）`
-                : '当前使用免费内置色彩+温感引擎；也可在设置接入 Gemini / DeepSeek / 通义千问'}
+              {useGemini
+                ? `已接入 Google Gemini (${geminiSettings.textModel})`
+                : aiSettings.enabled
+                  ? `已接入 ${aiSettings.model}（按需调用你自己的 API）`
+                  : '当前使用免费内置色彩+温感引擎；可在设置接入 Google Gemini 或 DeepSeek / 通义千问'}
             </span>
           </div>
-          {!aiSettings.enabled && (
+          {!hasAnyAi && (
             <button type="button" className="btn btn-sm" onClick={onOpenSettings}>
-              配置 AI 接口
+              配置 Google / AI 接口
             </button>
           )}
         </div>
 
-        {aiSettings.enabled && (
+        {hasAnyAi && (
           <div className="ai-input-row">
             <input
               type="text"

@@ -464,6 +464,77 @@ export default {
         });
       }
 
+      // 13. Google Gemini API 透明代理（用于 AI 真实试穿、棚拍洗图与识图；不存储、不记录用户 API Key）
+      if (pathname === '/api/gemini/test' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as {
+          baseUrl?: string;
+          apiKey?: string;
+        } | null;
+        const baseUrl = String(body?.baseUrl || 'https://generativelanguage.googleapis.com')
+          .trim()
+          .replace(/\/+$/, '');
+        const apiKey = String(body?.apiKey ?? '').trim();
+        if (!apiKey) {
+          return json({ error: '请填写 Google Gemini API Key' }, 400);
+        }
+        const endpoint = `${baseUrl}/v1beta/models?pageSize=20`;
+        if (!isAllowedPublicHttpsUrl(endpoint)) {
+          return json({ error: '仅允许转发至公网 HTTPS Gemini 接口地址' }, 400);
+        }
+        const upstream = await fetch(endpoint, {
+          method: 'GET',
+          headers: { 'x-goog-api-key': apiKey },
+        });
+        const text = await upstream.text();
+        return new Response(text, {
+          status: upstream.status,
+          headers: {
+            'Content-Type': upstream.headers.get('Content-Type') || 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+
+      if (pathname === '/api/gemini/generate' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as {
+          baseUrl?: string;
+          apiKey?: string;
+          model?: string;
+          payload?: Record<string, unknown>;
+        } | null;
+        const baseUrl = String(body?.baseUrl || 'https://generativelanguage.googleapis.com')
+          .trim()
+          .replace(/\/+$/, '');
+        const apiKey = String(body?.apiKey ?? '').trim();
+        const model = String(body?.model ?? '').trim();
+        if (!apiKey || !model || !body?.payload || typeof body.payload !== 'object') {
+          return json({ error: '缺少 Gemini 请求参数（apiKey / model / payload）' }, 400);
+        }
+        if (!/^[a-zA-Z0-9._-]{2,80}$/.test(model)) {
+          return json({ error: 'Gemini 模型名称格式无效' }, 400);
+        }
+        const endpoint = `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        if (!isAllowedPublicHttpsUrl(endpoint)) {
+          return json({ error: '仅允许转发至公网 HTTPS Gemini 接口地址' }, 400);
+        }
+        const upstream = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: JSON.stringify(body.payload),
+        });
+        const text = await upstream.text();
+        return new Response(text, {
+          status: upstream.status,
+          headers: {
+            'Content-Type': upstream.headers.get('Content-Type') || 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+
       return json({ error: 'API 路由不存在' }, 404);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '服务器内部异常';

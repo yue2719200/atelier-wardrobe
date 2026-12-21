@@ -20,6 +20,7 @@ import type {
   CanvasPlacement,
   GarmentItem,
   GarmentStatus,
+  GeminiSettings,
   OutfitRecord,
   OutfitSlots,
   PackingList,
@@ -37,6 +38,7 @@ import {
   fetchWeather,
   loadAiSettings,
   loadCatalog,
+  loadGeminiSettings,
   logoutCloud,
   saveCatalog,
 } from './lib/storage';
@@ -66,6 +68,7 @@ export const App: React.FC = () => {
   const [placements, setPlacements] = useState<CanvasPlacement[]>([]);
   const [weather, setWeather] = useState<WeatherInfo | null>(null);
   const [aiSettings, setAiSettings] = useState<AiSettings>(() => loadAiSettings());
+  const [geminiSettings, setGeminiSettings] = useState<GeminiSettings>(() => loadGeminiSettings());
 
   const [editorState, setEditorState] = useState<{
     open: boolean;
@@ -629,6 +632,7 @@ export const App: React.FC = () => {
               slots={slots}
               placements={placements}
               weather={weather}
+              geminiSettings={geminiSettings}
               onChangeSlots={handleChangeSlots}
               onChangePlacements={setPlacements}
               onChangeBodyShape={(shape: BodyShapeKey) =>
@@ -640,6 +644,7 @@ export const App: React.FC = () => {
                 setEditorState({ open: true, item, initialSide: 'back' })
               }
               onSaveFitAdjust={handleSaveFitAdjust}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
           )}
 
@@ -651,6 +656,7 @@ export const App: React.FC = () => {
               wearLogs={catalog.wearLogs}
               weather={weather}
               aiSettings={aiSettings}
+              geminiSettings={geminiSettings}
               onRefreshWeather={refreshWeather}
               onApplySlotsToStudio={(nextSlots, outfit) => {
                 setSlots(nextSlots);
@@ -757,6 +763,7 @@ export const App: React.FC = () => {
             key="cutout-editor"
             mode={mode}
             aiSettings={aiSettings}
+            geminiSettings={geminiSettings}
             existingItem={editorState.item}
             customBrands={customBrands}
             hiddenBrandIds={hiddenBrandIds}
@@ -793,9 +800,11 @@ export const App: React.FC = () => {
             mode={mode}
             catalog={catalog}
             aiSettings={aiSettings}
+            geminiSettings={geminiSettings}
             onClose={() => setSettingsOpen(false)}
             onUpdatePreferences={handleUpdatePreferences}
             onUpdateAiSettings={setAiSettings}
+            onUpdateGeminiSettings={setGeminiSettings}
             onImportedCatalog={(next) => {
               setCatalog(next);
               showToast('备份已成功导入');

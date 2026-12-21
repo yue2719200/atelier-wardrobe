@@ -7,6 +7,7 @@ import {
   Layers,
   Lock,
   Save,
+  Sparkles,
   Trash2,
   Unlock,
   X,
@@ -16,6 +17,7 @@ import type {
   CanvasPlacement,
   CategoryKey,
   GarmentItem,
+  GeminiSettings,
   OutfitRecord,
   OutfitSlots,
   SeasonKey,
@@ -27,6 +29,7 @@ import { OCCASION_OPTIONS, SEASONS, TEMP_RANGES } from '../data/taxonomy';
 import { generateRandomOutfit } from '../lib/recommender';
 import { ThreeMannequinStage } from './ThreeMannequinStage';
 import { CanvasCollageStage } from './CanvasCollageStage';
+import { AiTryOnStage } from './AiTryOnStage';
 import { GarmentImage } from './GarmentImage';
 import { BrandLogo } from './BrandLogo';
 import { MotionModal, SPRING_SNAPPY } from './MotionPrimitives';
@@ -39,6 +42,7 @@ interface StylingStudioProps {
   slots: OutfitSlots;
   placements: CanvasPlacement[];
   weather: WeatherInfo | null;
+  geminiSettings: GeminiSettings;
   onChangeSlots: (slots: OutfitSlots, autoRebuildPlacements?: boolean) => void;
   onChangePlacements: (placements: CanvasPlacement[]) => void;
   onChangeBodyShape: (shape: BodyShapeKey) => void;
@@ -46,6 +50,7 @@ interface StylingStudioProps {
   onMarkWornToday: (itemIds: string[], currentSlots: OutfitSlots) => Promise<void>;
   onEditItemBack: (item: GarmentItem) => void;
   onSaveFitAdjust: (itemId: string, fitAdjust: { yOffset: number; scale: number }) => Promise<void>;
+  onOpenSettings: () => void;
 }
 
 const SLOT_DEFS: { key: keyof OutfitSlots; cat: CategoryKey; label: string }[] = [
@@ -100,6 +105,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   slots,
   placements,
   weather,
+  geminiSettings,
   onChangeSlots,
   onChangePlacements,
   onChangeBodyShape,
@@ -107,8 +113,9 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   onMarkWornToday,
   onEditItemBack,
   onSaveFitAdjust,
+  onOpenSettings,
 }) => {
-  const [stageMode, setStageMode] = useState<'3d' | '2d'>('3d');
+  const [stageMode, setStageMode] = useState<'3d' | '2d' | 'ai'>('3d');
   const [activeSlot, setActiveSlot] = useState<keyof OutfitSlots>('top');
   const [lockedSlots, setLockedSlots] = useState<Partial<Record<keyof OutfitSlots, boolean>>>({});
   const [randSeason, setRandSeason] = useState<SeasonKey | 'all'>('all');
@@ -259,6 +266,22 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
                 <Layers size={15} /> <span>2D 拼贴</span>
               </span>
             </button>
+            <button
+              type="button"
+              className={`seg-btn ${stageMode === 'ai' ? 'active' : ''}`}
+              onClick={() => setStageMode('ai')}
+            >
+              {stageMode === 'ai' && (
+                <motion.span
+                  layoutId="studioStageModePill"
+                  className="seg-active-pill"
+                  transition={SPRING_SNAPPY}
+                />
+              )}
+              <span className="seg-btn-label">
+                <Sparkles size={14} /> <span>AI 试穿</span>
+              </span>
+            </button>
           </div>
 
           <div className="studio-top-actions">
@@ -297,13 +320,22 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
             onEditItemBack={onEditItemBack}
             onSaveFitAdjust={onSaveFitAdjust}
           />
-        ) : (
+        ) : stageMode === '2d' ? (
           <CanvasCollageStage
             mode={mode}
             placements={placements}
             itemsById={itemsById}
             onChangePlacements={onChangePlacements}
             onResetLayout={() => onChangePlacements(buildDefaultPlacements(slots))}
+          />
+        ) : (
+          <AiTryOnStage
+            mode={mode}
+            bodyShape={bodyShape}
+            slots={slots}
+            itemsById={itemsById}
+            geminiSettings={geminiSettings}
+            onOpenSettings={onOpenSettings}
           />
         )}
       </div>
