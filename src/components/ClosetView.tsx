@@ -20,6 +20,7 @@ import {
   Trash2,
   Wand2,
   WashingMachine,
+  X,
 } from 'lucide-react';
 import type {
   CategoryKey,
@@ -45,6 +46,7 @@ interface ClosetViewProps {
   onTryOn3D: (item: GarmentItem) => void;
   onQuickStatusChange: (item: GarmentItem, nextStatus: GarmentStatus) => Promise<void>;
   onDispatchGarmentWash: (item: GarmentItem, side: 'front' | 'back') => Promise<void>;
+  onCancelRenderJob: (jobId: string) => Promise<void>;
   onSeedDemo: () => Promise<void>;
 }
 
@@ -59,6 +61,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   onTryOn3D,
   onQuickStatusChange,
   onDispatchGarmentWash,
+  onCancelRenderJob,
   onSeedDemo,
 }) => {
   const [search, setSearch] = useState('');
@@ -480,10 +483,19 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                   </div>
 
                   {activeWashJob ? (
-                    <span className="status-corner-badge st-washing">
-                      <Loader2 size={10} className="spin" style={{ display: 'inline', marginRight: 3 }} />
-                      {activeWashJob.status === 'running' ? '洗棚拍中' : '排队洗图'}
-                    </span>
+                    <button
+                      type="button"
+                      className="status-corner-badge st-washing is-cancelable"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCancelRenderJob(activeWashJob.id);
+                      }}
+                      title="点击取消本次棚拍洗图任务"
+                    >
+                      <Loader2 size={10} className="spin" />
+                      <span>{activeWashJob.status === 'running' ? '洗棚拍中' : '排队洗图'}</span>
+                      <X size={11} className="cancel-x-ico" />
+                    </button>
                   ) : !isInCloset ? (
                     <span className={`status-corner-badge st-${item.status}`}>
                       {statusMeta.short}
@@ -576,29 +588,31 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                   {mode === 'cloud' && (
                     <button
                       type="button"
-                      className="card-act-btn card-act-icon"
-                      disabled={Boolean(activeWashJob)}
+                      className={`card-act-btn card-act-icon ${activeWashJob ? 'is-cancel' : ''}`}
                       onClick={() =>
-                        onDispatchGarmentWash(
-                          item,
-                          isFlipped && item.backImageId ? 'back' : 'front'
-                        )
+                        activeWashJob
+                          ? onCancelRenderJob(activeWashJob.id)
+                          : onDispatchGarmentWash(
+                              item,
+                              isFlipped && item.backImageId ? 'back' : 'front'
+                            )
                       }
                       title={
                         activeWashJob
-                          ? '电脑 Antigravity 正在将此单品洗成高定棚拍白底图…'
+                          ? '点击取消本次棚拍洗图任务'
                           : '派给电脑 Antigravity 洗成高定棚拍白底图'
                       }
-                      aria-label="派电脑洗棚拍图"
+                      aria-label={activeWashJob ? '取消棚拍洗图' : '派电脑洗棚拍图'}
                     >
-                      {activeWashJob ? <Loader2 size={13} className="spin" /> : <Wand2 size={13} />}
+                      {activeWashJob ? <X size={13} /> : <Wand2 size={13} />}
                     </button>
                   )}
                   <button
                     type="button"
-                    className="card-act-btn"
+                    className="card-act-btn card-act-icon"
                     onClick={() => onEdit(item, 'front')}
                     title="编辑详情"
+                    aria-label="编辑详情"
                   >
                     <Edit3 size={13} />
                   </button>

@@ -815,13 +815,24 @@ button {
 .brand-text {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brand-text > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .season-tags {
+  flex-shrink: 0;
+  white-space: nowrap;
+  margin-left: 6px;
   font-weight: 600;
   color: var(--accent-deep);
 }
@@ -832,15 +843,17 @@ button {
 }
 
 .card-act-btn {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 8px 6px;
+  gap: 3px;
+  padding: 8px 4px;
   border: none;
   border-right: 1px solid var(--border);
   background: transparent;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
@@ -4429,6 +4442,51 @@ html[data-theme='dark'] .hero-empty-state {
 
 .status-corner-badge.st-washing {
   background: var(--accent);
+  color: #fff;
+}
+
+.status-corner-badge.st-washing.is-cancelable {
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 3px 8px;
+  box-shadow: var(--shadow-sm);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.status-corner-badge.st-washing.is-cancelable:hover {
+  background: var(--danger);
+  transform: scale(1.03);
+}
+
+.badge-job-active.is-cancelable {
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.badge-job-active.is-cancelable:hover {
+  background: var(--danger-soft) !important;
+  color: var(--danger) !important;
+}
+
+.card-act-btn.card-act-icon {
+  flex: 0 0 32px;
+  padding: 8px 0;
+}
+
+.card-act-btn.is-cancel {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.card-act-btn.is-cancel:hover {
+  background: var(--danger);
   color: #fff;
 }
 

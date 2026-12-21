@@ -229,7 +229,19 @@ async function scanLocalResults(cfg) {
         busyUntilMs = 0;
       }
     } catch (err) {
-      log('ERROR', `处理本地回执失败 (${jobId}): ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      log('ERROR', `处理本地回执失败 (${jobId}): ${msg}`);
+      if (/404|任务不存在/.test(msg)) {
+        try {
+          fs.rmSync(path.join(workRoot, jobId), { recursive: true, force: true });
+        } catch {
+          // ignore
+        }
+        if (activeJobId === jobId) {
+          activeJobId = null;
+          busyUntilMs = 0;
+        }
+      }
     } finally {
       processingResults.delete(jobId);
     }

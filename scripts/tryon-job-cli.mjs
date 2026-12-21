@@ -333,7 +333,12 @@ window.__run = async () => {
     } catch {
       // ignore
     }
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    // Windows 下 Chrome 退出后释放 profile 目录句柄存在短暂延迟，绝不能让清理临时目录中断已生成的图像返回
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
+    } catch {
+      // 忽略 Windows 临时目录瞬时文件锁，交由系统 Temp 回收
+    }
   }
 }
 
@@ -587,9 +592,22 @@ async function cmdComplete(cfg, jobId, imagePath, caption) {
     3
   );
   const data = await res.json().catch(() => ({}));
+  if (res.status === 404) {
+    try {
+      fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 80 });
+    } catch {
+      // ignore
+    }
+    console.log(JSON.stringify({ ok: true, jobId, cancelledOnServer: true }));
+    return;
+  }
   if (!res.ok) throw new Error(data.error || `回传云端失败 (${res.status})`);
 
-  fs.rmSync(workDir, { recursive: true, force: true });
+  try {
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 80 });
+  } catch {
+    // ignore
+  }
   console.log(
     JSON.stringify({
       ok: true,
@@ -615,9 +633,15 @@ async function cmdFail(cfg, jobId, reason) {
     3
   );
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `上报失败状态异常 (${res.status})`);
+  if (!res.ok && res.status !== 404) {
+    throw new Error(data.error || `上报失败状态异常 (${res.status})`);
+  }
   const workDir = path.join(cfg.workspaceDir, '.tryon-work', jobId);
-  fs.rmSync(workDir, { recursive: true, force: true });
+  try {
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 80 });
+  } catch {
+    // ignore
+  }
   console.log(JSON.stringify({ ok: true, jobId, reportedFailed: true }));
 }
 

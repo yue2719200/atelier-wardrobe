@@ -915,6 +915,7 @@ export const App: React.FC = () => {
               onTryOn3D={handleTryOn3D}
               onQuickStatusChange={handleQuickStatusChange}
               onDispatchGarmentWash={handleDispatchGarmentWash}
+              onCancelRenderJob={handleCancelRenderJob}
               onSeedDemo={handleSeedDemo}
             />
           )}
@@ -970,6 +971,7 @@ export const App: React.FC = () => {
                 showToast('已载入至 3D 试衣台');
               }}
               onDispatchOutfitTryOn={handleDispatchOutfitTryOn}
+              onCancelRenderJob={handleCancelRenderJob}
               onDeleteOutfit={handleDeleteOutfit}
               onDeleteWearLog={handleDeleteWearLog}
               onOpenSettings={() => setSettingsOpen(true)}

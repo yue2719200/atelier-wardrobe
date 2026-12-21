@@ -49,6 +49,7 @@ interface SuggestionsViewProps {
     viewMode?: TryOnViewMode;
     scene?: TryOnSceneMode;
   }) => Promise<void>;
+  onCancelRenderJob: (jobId: string) => Promise<void>;
   onDeleteOutfit: (id: string) => void;
   onDeleteWearLog: (id: string) => void;
   onOpenSettings: () => void;
@@ -65,6 +66,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   onRefreshWeather,
   onApplySlotsToStudio,
   onDispatchOutfitTryOn,
+  onCancelRenderJob,
   onDeleteOutfit,
   onDeleteWearLog,
   onOpenSettings,
@@ -379,10 +381,16 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                       <div className="tag-wrap mt-4">
                         <span className="tiny-badge">{outfit.occasion}</span>
                         {activeJob ? (
-                          <span className="tiny-badge badge-job-active">
-                            <Loader2 size={10} className="spin" style={{ display: 'inline', marginRight: 3 }} />
-                            {activeJob.status === 'running' ? '电脑绘制中' : '排队画试穿'}
-                          </span>
+                          <button
+                            type="button"
+                            className="tiny-badge badge-job-active is-cancelable"
+                            onClick={() => onCancelRenderJob(activeJob.id)}
+                            title="点击取消本次绘制任务"
+                          >
+                            <Loader2 size={10} className="spin" />
+                            <span>{activeJob.status === 'running' ? '电脑绘制中' : '排队画试穿'}</span>
+                            <X size={10} />
+                          </button>
                         ) : outfit.tryOnImageId ? (
                           <span className="tiny-badge badge-cloud-tryon">
                             <Sparkles size={10} style={{ display: 'inline', marginRight: 2 }} />
@@ -453,23 +461,26 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                       <Box size={14} /> 上 3D 台
                     </button>
                     {mode === 'cloud' && (
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${outfit.tryOnImageId ? '' : 'btn-primary btn-shimmer'}`}
-                        disabled={isBusy}
-                        onClick={() => handleDispatchLookbook(outfit)}
-                      >
-                        {isBusy ? <Loader2 size={14} className="spin" /> : <Laptop size={14} />}
-                        <span>
-                          {activeJob
-                            ? activeJob.status === 'running'
-                              ? '绘制中…'
-                              : '排队中…'
-                            : outfit.tryOnImageId
-                              ? '重画试穿'
-                              : '派电脑画试穿'}
-                        </span>
-                      </button>
+                      activeJob ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger-ghost"
+                          onClick={() => onCancelRenderJob(activeJob.id)}
+                        >
+                          <X size={14} />
+                          <span>取消{activeJob.status === 'running' ? '绘制' : '排队'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${outfit.tryOnImageId ? '' : 'btn-primary btn-shimmer'}`}
+                          disabled={isBusy}
+                          onClick={() => handleDispatchLookbook(outfit)}
+                        >
+                          {isBusy ? <Loader2 size={14} className="spin" /> : <Laptop size={14} />}
+                          <span>{outfit.tryOnImageId ? '重画试穿' : '派电脑画试穿'}</span>
+                        </button>
+                      )
                     )}
                   </div>
                 </div>
