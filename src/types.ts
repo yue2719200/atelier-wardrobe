@@ -99,6 +99,10 @@ export interface OutfitRecord {
   seasons: SeasonKey[];
   slots: OutfitSlots;
   placements?: CanvasPlacement[];
+  /** 云端存储的 AI 真实试穿成品图（存入 KV img:<id>，一次生成永久跨端复用） */
+  tryOnImageId?: string;
+  tryOnImageSize?: number;
+  tryOnCaption?: string;
   note?: string;
   createdAt: string;
 }

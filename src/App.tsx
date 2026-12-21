@@ -41,6 +41,7 @@ import {
   loadGeminiSettings,
   logoutCloud,
   saveCatalog,
+  uploadGarmentImage,
 } from './lib/storage';
 import { createDemoGarmentItems } from './lib/demoSamples';
 import { AuthGate } from './components/AuthGate';
@@ -409,9 +410,78 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteOutfit = async (id: string) => {
+    const target = catalog.outfits.find((o) => o.id === id);
     await persistCatalog(
       { ...catalog, outfits: catalog.outfits.filter((o) => o.id !== id) },
       '已删除穿搭方案'
+    );
+    if (mode && target?.tryOnImageId) {
+      deleteGarmentImage(mode, target.tryOnImageId);
+    }
+  };
+
+  /** 将 AI 试穿成品图压缩上传至云端 KV，并绑定/新建对应 Lookbook 方案以供跨设备零算力秒复用 */
+  const handleSaveTryOnToCloud = async (
+    blob: Blob,
+    targetSlots: OutfitSlots,
+    caption?: string
+  ) => {
+    if (!mode) return;
+    const up = await uploadGarmentImage(mode, blob);
+    const sigOf = (s: OutfitSlots) =>
+      (['outerwear', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'] as const)
+        .map((k) => `${k}:${s[k] || ''}`)
+        .join('|');
+    const targetSig = sigOf(targetSlots);
+    const existing = catalog.outfits.find((o) => sigOf(o.slots) === targetSig);
+
+    if (existing) {
+      const oldImgId = existing.tryOnImageId;
+      const nextOutfits = catalog.outfits.map((o) =>
+        o.id === existing.id
+          ? {
+              ...o,
+              tryOnImageId: up.id,
+              tryOnImageSize: up.size,
+              tryOnCaption: caption || o.tryOnCaption,
+            }
+          : o
+      );
+      await persistCatalog(
+        { ...catalog, outfits: nextOutfits },
+        `已将试穿大片同步到云端「${existing.name}」，手机电脑均可秒看`
+      );
+      if (oldImgId && oldImgId !== up.id) {
+        deleteGarmentImage(mode, oldImgId);
+      }
+      return;
+    }
+
+    const slotItems = Object.values(targetSlots)
+      .map((id) => catalog.items.find((i) => i.id === id))
+      .filter((x): x is GarmentItem => Boolean(x));
+    const seasonSet = new Set(slotItems.flatMap((i) => i.seasons));
+    const autoName =
+      slotItems
+        .slice(0, 2)
+        .map((i) => i.subCategory)
+        .join(' + ') || `AI 试穿穿搭 ${new Date().toLocaleDateString('zh-CN')}`;
+
+    const newRecord: OutfitRecord = {
+      id: `look_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`,
+      name: `${autoName} · AI试穿`,
+      occasion: '日常通勤',
+      seasons: seasonSet.size ? Array.from(seasonSet) : ['spring', 'autumn'],
+      slots: { ...targetSlots },
+      placements: buildDefaultPlacements(targetSlots),
+      tryOnImageId: up.id,
+      tryOnImageSize: up.size,
+      tryOnCaption: caption,
+      createdAt: new Date().toISOString(),
+    };
+    await persistCatalog(
+      { ...catalog, outfits: [newRecord, ...catalog.outfits] },
+      `已保存「${newRecord.name}」及高清试穿大片到云端 Lookbook`
     );
   };
 
@@ -629,6 +699,7 @@ export const App: React.FC = () => {
               theme={catalog.preferences.theme}
               bodyShape={catalog.preferences.bodyShape}
               items={catalog.items}
+              outfits={catalog.outfits}
               slots={slots}
               placements={placements}
               weather={weather}
@@ -639,6 +710,7 @@ export const App: React.FC = () => {
                 handleUpdatePreferences({ bodyShape: shape })
               }
               onSaveOutfit={handleSaveOutfit}
+              onSaveTryOnToCloud={handleSaveTryOnToCloud}
               onMarkWornToday={handleMarkWornToday}
               onEditItemBack={(item) =>
                 setEditorState({ open: true, item, initialSide: 'back' })

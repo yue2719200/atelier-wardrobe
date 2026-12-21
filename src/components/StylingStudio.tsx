@@ -39,6 +39,7 @@ interface StylingStudioProps {
   theme: 'light' | 'dark';
   bodyShape: BodyShapeKey;
   items: GarmentItem[];
+  outfits: OutfitRecord[];
   slots: OutfitSlots;
   placements: CanvasPlacement[];
   weather: WeatherInfo | null;
@@ -47,6 +48,7 @@ interface StylingStudioProps {
   onChangePlacements: (placements: CanvasPlacement[]) => void;
   onChangeBodyShape: (shape: BodyShapeKey) => void;
   onSaveOutfit: (record: OutfitRecord) => Promise<void>;
+  onSaveTryOnToCloud: (blob: Blob, slots: OutfitSlots, caption?: string) => Promise<void>;
   onMarkWornToday: (itemIds: string[], currentSlots: OutfitSlots) => Promise<void>;
   onEditItemBack: (item: GarmentItem) => void;
   onSaveFitAdjust: (itemId: string, fitAdjust: { yOffset: number; scale: number }) => Promise<void>;
@@ -102,6 +104,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   theme,
   bodyShape,
   items,
+  outfits,
   slots,
   placements,
   weather,
@@ -110,6 +113,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   onChangePlacements,
   onChangeBodyShape,
   onSaveOutfit,
+  onSaveTryOnToCloud,
   onMarkWornToday,
   onEditItemBack,
   onSaveFitAdjust,
@@ -334,7 +338,9 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
             bodyShape={bodyShape}
             slots={slots}
             itemsById={itemsById}
+            outfits={outfits}
             geminiSettings={geminiSettings}
+            onSaveTryOnToCloud={onSaveTryOnToCloud}
             onOpenSettings={onOpenSettings}
           />
         )}

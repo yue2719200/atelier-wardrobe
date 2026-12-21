@@ -3,12 +3,15 @@ import {
   Box,
   CalendarDays,
   CloudSun,
+  Download,
   Loader2,
   MapPin,
+  Maximize2,
   RefreshCw,
   Sparkles,
   Trash2,
   Wind,
+  X,
 } from 'lucide-react';
 import type {
   AiSettings,
@@ -26,6 +29,7 @@ import { generateAiStylistSuggestions, generateSmartSuggestions } from '../lib/r
 import { geminiStylistSuggestions } from '../lib/gemini';
 import { GarmentImage } from './GarmentImage';
 import { AnimatedNumber, SpotlightCard } from './MotionPrimitives';
+import { resolveImageUrl } from '../lib/storage';
 
 interface SuggestionsViewProps {
   mode: StorageMode;
@@ -61,6 +65,21 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   const [aiSuggestions, setAiSuggestions] = useState<OutfitSuggestion[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [lightboxImgUrl, setLightboxImgUrl] = useState<string | null>(null);
+
+  const openCloudTryOnLightbox = async (imageId: string) => {
+    const url = await resolveImageUrl(mode, imageId);
+    if (url) setLightboxImgUrl(url);
+  };
+
+  const downloadCloudTryOn = async (imageId: string, name: string) => {
+    const url = await resolveImageUrl(mode, imageId);
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${name.replace(/[\\/:*?"<>|]/g, '_')}-tryon.webp`;
+    a.click();
+  };
 
   const itemsById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
@@ -330,7 +349,15 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                   <div className="sug-head">
                     <div>
                       <h4>{outfit.name}</h4>
-                      <span className="tiny-badge">{outfit.occasion}</span>
+                      <div className="tag-wrap mt-4">
+                        <span className="tiny-badge">{outfit.occasion}</span>
+                        {outfit.tryOnImageId && (
+                          <span className="tiny-badge badge-cloud-tryon">
+                            <Sparkles size={10} style={{ display: 'inline', marginRight: 2 }} />
+                            云端 AI 试穿大片
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <button
                       type="button"
@@ -341,6 +368,41 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                       <Trash2 size={14} />
                     </button>
                   </div>
+
+                  {outfit.tryOnImageId && (
+                    <div className="lookbook-tryon-hero">
+                      <div
+                        className="lookbook-tryon-click"
+                        onClick={() => openCloudTryOnLightbox(outfit.tryOnImageId!)}
+                      >
+                        <GarmentImage
+                          mode={mode}
+                          imageId={outfit.tryOnImageId}
+                          alt={`${outfit.name} AI 试穿大片`}
+                          className="lookbook-tryon-img"
+                        />
+                      </div>
+                      <div className="lookbook-tryon-tools">
+                        <button
+                          type="button"
+                          className="hud-pill"
+                          onClick={() => openCloudTryOnLightbox(outfit.tryOnImageId!)}
+                          title="全屏查看高清试穿大片"
+                        >
+                          <Maximize2 size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          className="hud-pill"
+                          onClick={() => downloadCloudTryOn(outfit.tryOnImageId!, outfit.name)}
+                          title="保存试穿大片"
+                        >
+                          <Download size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="sug-thumbs">
                     {slotItems.map((it) => (
                       <div key={it.id} className="sug-thumb-box">
@@ -363,6 +425,23 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
           </div>
         )}
       </div>
+
+      {lightboxImgUrl && (
+        <div className="ai-lightbox" onClick={() => setLightboxImgUrl(null)}>
+          <button
+            type="button"
+            className="icon-btn ai-lightbox-close"
+            onClick={() => setLightboxImgUrl(null)}
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightboxImgUrl}
+            alt="云端 AI 试穿高清大片"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 };

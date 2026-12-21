@@ -336,6 +336,14 @@ export async function exportFullBackup(
       }
     }
   }
+  for (const outfit of catalog.outfits) {
+    const imgId = outfit.tryOnImageId;
+    if (!imgId || images[imgId]) continue;
+    const blob = await fetchImageAsBlob(mode, imgId);
+    if (blob) {
+      images[imgId] = await blobToDataUrl(blob);
+    }
+  }
   return JSON.stringify(
     {
       format: 'atelier-wardrobe-backup-v2',
@@ -370,6 +378,12 @@ export async function importFullBackup(
       frontImageId: idMap.get(item.frontImageId) || item.frontImageId,
       backImageId: item.backImageId ? idMap.get(item.backImageId) || item.backImageId : undefined,
     })),
+    outfits: Array.isArray(parsed.catalog.outfits)
+      ? parsed.catalog.outfits.map((o: any) => ({
+          ...o,
+          tryOnImageId: o.tryOnImageId ? idMap.get(o.tryOnImageId) || o.tryOnImageId : undefined,
+        }))
+      : [],
   });
   return saveCatalog(mode, migratedCatalog);
 }
@@ -529,6 +543,9 @@ export function calcStorageBytes(catalog: WardrobeCatalog): number {
   let total = new Blob([JSON.stringify(catalog)]).size;
   for (const item of catalog.items) {
     total += (item.frontSize || 0) + (item.backSize || 0);
+  }
+  for (const outfit of catalog.outfits) {
+    total += outfit.tryOnImageSize || 0;
   }
   return total;
 }
