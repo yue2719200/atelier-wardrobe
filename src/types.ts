@@ -191,10 +191,10 @@ export interface AiSettings {
 export type TryOnViewMode = 'front' | 'front_back' | 'three_view';
 export type TryOnSceneMode = 'studio_white' | 'editorial_warm' | 'street_natural' | 'business_window';
 
-export type RenderJobKind = 'outfit_tryon' | 'garment_wash';
+export type RenderJobKind = 'outfit_tryon' | 'garment_wash' | 'stylist_advice';
 export type RenderJobStatus = 'pending' | 'running' | 'done' | 'failed';
 
-/** 云端 Antigravity 自动画图任务（存入 KV sys:tryon_queue） */
+/** 云端 Antigravity 自动画图 / 私人造型任务（存入 KV sys:tryon_queue） */
 export interface CloudRenderJob {
   id: string;
   kind: RenderJobKind;
@@ -220,6 +220,12 @@ export interface CloudRenderJob {
   sourceImageId?: string;
   /** 洗图时是否顺手由 Antigravity 自动识别并填充品牌/颜色/品类/季节/材质 */
   autoFillMeta?: boolean;
+  /** V2.1 Antigravity 私人造型师任务参数与回传结果 */
+  stylistPrompt?: string;
+  stylistOccasion?: string;
+  stylistWeather?: string;
+  stylistSummary?: string;
+  stylistSuggestions?: OutfitSuggestion[];
 }
 
 export interface RenderJobsResponse {

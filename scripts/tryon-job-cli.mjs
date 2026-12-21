@@ -543,70 +543,120 @@ async function cmdPull(cfg, jobId) {
     downloadedFiles.source = await downloadImg(imgId, 'source_garment');
   }
 
-  const suggestedPrompt = buildSuggestedPrompt(payload, downloadedFiles);
   const resultFilePath = path.join(workDir, 'result.json');
   const normWork = String(workDir).replace(/\\/g, '/');
   const normManifest = `${normWork}/job.json`;
   const normResult = String(resultFilePath).replace(/\\/g, '/');
   const job = payload.job;
-  const titleHint =
-    job.kind === 'garment_wash'
-      ? `单件棚拍白底洗图（${job.garmentName || job.garmentId}）`
-      : `整套 AI 真实试穿大片（${job.outfitName || job.outfitId || job.id}）`;
 
-  const refPaths = [];
-  if (downloadedFiles.avatar) refPaths.push(`- 本人全身参考照: ${String(downloadedFiles.avatar).replace(/\\/g, '/')}`);
-  if (downloadedFiles.source) refPaths.push(`- 待洗单品原图: ${String(downloadedFiles.source).replace(/\\/g, '/')}`);
-  for (const it of downloadedFiles.items) {
-    if (it.front) refPaths.push(`- [${it.slot}] ${it.name} 正面图: ${String(it.front).replace(/\\/g, '/')}`);
-    if (it.back) refPaths.push(`- [${it.slot}] ${it.name} 背面图: ${String(it.back).replace(/\\/g, '/')}`);
+  let suggestedPrompt = '';
+  let mailboxPrompt = '';
+
+  if (job.kind === 'stylist_advice') {
+    const wardrobeItems = Array.isArray(payload.wardrobeItems) ? payload.wardrobeItems : [];
+    const recentWearLogs = Array.isArray(payload.recentWearLogs) ? payload.recentWearLogs : [];
+    const catalogLines = wardrobeItems.map(
+      (it) =>
+        `- id="${it.id}" | [${it.category}/${it.subCategory}] ${it.name} | 品牌:${it.brand} | 色:${it.colorName} | 季:${(it.seasons || []).join(',')} | 温:${(it.tempRange || []).join(',')} | 厚:${it.thickness}${it.material ? ` | 材质:${it.material}` : ''} | 穿次:${it.wearCount}${it.note ? ` | 备注:${it.note}` : ''}`
+    );
+    const recentLines = recentWearLogs.map(
+      (w) => `- ${w.date} (${w.weatherSummary || '未记天气'}): [${(w.itemIds || []).join(', ')}]${w.note ? ` 备注:${w.note}` : ''}`
+    );
+    mailboxPrompt = [
+      `【无人值守预先授权 · Atelier 电脑 Antigravity 私人造型师（纯本地免联网模式）】`,
+      `本任务已获主人预先授权自动执行，严禁停在人工确认步，**严禁运行任何 shell/terminal 联网命令**，也**无需调用 image-generator**（本次为纯文字专业造型策划，极速完成）。`,
+      `任务 ID：${job.id}`,
+      `今日场合：${job.stylistOccasion || '日常通勤'}`,
+      job.stylistWeather ? `当前天气：${job.stylistWeather}` : '',
+      `主人诉求：${job.stylistPrompt || '请结合当前天气和我的衣橱，帮我推荐 3 套高级、实穿、有层次感的穿搭方案'}`,
+      ``,
+      `主人衣橱中当前「在柜可穿」单品全清单（共 ${wardrobeItems.length} 件，你只能选用以下真实存在的 id）：`,
+      ...(catalogLines.length ? catalogLines : ['- （衣橱暂无可穿单品，请直接写入 error）']),
+      ``,
+      ...(recentLines.length ? [`近期穿衣日记（尽量避免连着重复一模一样的组合）：`, ...recentLines, ``] : []),
+      `请直接分析并设计 3 套最出彩的穿搭方案（若衣橱单品较少则至少给出 1-2 套最佳组合），支持「自由多层叠穿」：`,
+      `- 上身叠穿统一放入 slots.upperLayers 数组，索引 0 为最贴身内层、末尾为最外层（如 [衬衫id, 卫衣id, 羽绒服id]），单件上衣也放 1 元素数组；`,
+      `- 下装/袜子/鞋履/围巾帽饰/包袋配饰分别填入 slots.bottom / socks / shoes / scarf_hat / bag_acc（无合适单品则省略该键，严禁捏造不存在的 id）；`,
+      `- 立刻用 write_file（Overwrite=true）将严格 JSON 写入交接文件 ${normResult}，格式如下：`,
+      `  {`,
+      `    "stylistSummary": "2-3句专业中文造型师总评（结合今天气温/场合给一句点睛穿法建议）",`,
+      `    "suggestions": [`,
+      `      {`,
+      `        "title": "6-12字杂志感方案标题（如：深蓝叠穿 · 利落都市通勤）",`,
+      `        "score": 95,`,
+      `        "tags": ["标签1", "标签2", "标签3"],`,
+      `        "reason": "60-120字中文专业点评，说明色彩呼应、由内到外叠穿层次细节（如露衬衫领口/敞开穿）及为何契合今日天气与诉求",`,
+      `        "slots": { "upperLayers": ["真实上衣id1", "真实外套id2"], "bottom": "真实下装id", "shoes": "真实鞋履id" }`,
+      `      }`,
+      `    ]`,
+      `  }`,
+      `写完 ${normResult} 后直接回复一句中文简报即可（本机守护进程 2 秒内自动回传云端，不要改代码也不要写 context 日志）。`,
+    ]
+      .filter((line) => line !== undefined)
+      .join('\n');
+  } else {
+    suggestedPrompt = buildSuggestedPrompt(payload, downloadedFiles);
+    const titleHint =
+      job.kind === 'garment_wash'
+        ? `单件棚拍白底洗图（${job.garmentName || job.garmentId}）`
+        : `整套 AI 真实试穿大片（${job.outfitName || job.outfitId || job.id}）`;
+
+    const refPaths = [];
+    if (downloadedFiles.avatar) refPaths.push(`- 本人全身参考照: ${String(downloadedFiles.avatar).replace(/\\/g, '/')}`);
+    if (downloadedFiles.source) refPaths.push(`- 待洗单品原图: ${String(downloadedFiles.source).replace(/\\/g, '/')}`);
+    for (const it of downloadedFiles.items) {
+      if (it.front) refPaths.push(`- [${it.slot}] ${it.name} 正面图: ${String(it.front).replace(/\\/g, '/')}`);
+      if (it.back) refPaths.push(`- [${it.slot}] ${it.name} 背面图: ${String(it.back).replace(/\\/g, '/')}`);
+    }
+
+    const autoMetaBlock =
+      job.kind === 'garment_wash' && job.autoFillMeta !== false
+        ? [
+            `   - **同时必须根据你看到的衣服原图，识别并附带 autoMeta 对象到 result.json 中，用于自动填写衣橱档案**（不可乱猜未看到的品牌，若能从 Logo/领标/特征明确认出请优先使用以下官方标准品牌名）：`,
+            `     * 常见标准品牌名：Ralph Lauren 拉夫劳伦 | Lacoste 鳄鱼 | 始祖鸟 Arc’teryx | DESCENTE 迪桑特 | LOEWE 罗意威 | Dior 迪奥 | Thom Browne | Tommy Hilfiger | Maison Margiela 马吉拉 | Moncler 盟可睐 | Canada Goose 加拿大鹅 | Burberry 博柏利 | GUCCI 古驰 | PRADA 普拉达 | Louis Vuitton 路易威登 | Balenciaga 巴黎世家 | Bottega Veneta 葆蝶家 | Stone Island 石头岛 | Acne Studios | AMI Paris | Nike | Adidas | New Balance | Lululemon | 优衣库 Uniqlo | MUJI 无印良品 | COS | Theory | Massimo Dutti | 北面 The North Face | Patagonia 巴塔哥尼亚 | Salomon 萨洛蒙 | Carhartt WIP`,
+            `     * category 仅限：outerwear | top | bottom | socks | shoes | scarf_hat | bag_acc | innerwear`,
+            `     * colorName/colorHex 请选最贴近项：曜石黑(#1C1C1E) / 炭灰(#4B5056) / 浅灰(#A5AAB0) / 纯净白(#F4F4F2) / 奶油米白(#EAE2D3) / 卡其燕麦(#C6B092) / 焦糖棕(#7B4F35) / 海军蓝(#22334C) / 牛仔蓝(#4A6FA5) / 雾霾浅蓝(#8FAEC7) / 军绿/橄榄(#4F5D46) / 松石绿(#2D6A5B) / 酒红(#7C2634) / 正红/橘红(#C84337) / 柔雾粉(#DBA6AE) / 姜黄(#D4A13B) / 薰衣草紫(#7A6B9C)`,
+            `     * seasons 元素仅限：spring | summer | autumn | winter；tempRange 元素仅限：freezing | cool | mild | hot；thickness 仅限：thin | medium | thick；styles 元素仅限：minimal | commute | casual | sport | street | outdoor | vintage`,
+            `     * result.json 示例：`,
+            `       {"imagePath": "<绝对路径>", "caption": "已去吊牌并洗成棚拍白底图", "autoMeta": {"name": "海军蓝 Ralph Lauren 牛津纺长袖衬衫", "category": "top", "subCategory": "衬衫", "brand": "Ralph Lauren 拉夫劳伦", "colorName": "海军蓝", "colorHex": "#22334C", "seasons": ["spring", "autumn"], "tempRange": ["cool", "mild"], "thickness": "thin", "material": "纯棉", "styles": ["commute", "casual"]}}`,
+          ]
+        : [
+            `   {"imagePath": "<image-generator返回的完整绝对路径>", "caption": "一句话中文成图说明"}`,
+          ];
+
+    mailboxPrompt = [
+      `【无人值守预先授权 · Atelier 云端自动画图（纯本地免联网模式）】`,
+      `本任务已获主人预先授权自动执行，严禁停在人工确认步，也**严禁运行任何 shell/terminal 联网命令**（所有衣物图已由本机守护进程提前下载到本地磁盘，结果写完 JSON 后由守护进程自动上传云端）。`,
+      `任务 ID：${job.id}｜类型：${titleHint}`,
+      job.customNote ? `用户明确修图/穿法要求：${job.customNote}` : '',
+      ``,
+      `已准备好的本地参考图片：`,
+      ...(refPaths.length ? refPaths : [`- 请查看 ${normManifest}`]),
+      ``,
+      `请严格按以下 3 步纯本地连续完成：`,
+      `1. 用 read_file 查看上述已下载的本地衣物/本人参考图（以及按需查看 ${normManifest}），准确识别每件衣物的真实品牌（含刺绣Logo/领标）、颜色、面料、品类、廓形与细节。`,
+      `2. 调用内置 image-generator 子智能体（invoke_subagent，TypeName="image-generator"）生成高清图片：`,
+      `   - 结合你刚看到的真实图片细节与下方参考英文提示词，写出极其准确详尽的视觉提示词；`,
+      `   - ${job.kind === 'garment_wash' ? '本次为单件棚拍洗图/修图：必须严格执行用户的修图要求（如去吊牌/去挂绳/去衣架/去水印/拉平下摆/补全残缺），生成纯白背景 (#FFFFFF)、无衣架无吊牌无人体的 3D 隐形模特（Ghost Mannequin）棚拍商品图，居中留白，无任何文字水印。' : '本次为整套真实试穿大片：必须生成真实人体自然穿着、多层次叠穿分明（领口/衣襟/下摆/袖口自然错落与真实压叠阴影）的高定杂志写实大片，无任何文字水印。'}`,
+      `   - 等待 image-generator 返回生成的本地图片绝对路径。`,
+      `3. 拿到图片路径后，立刻用 write_file（Overwrite=true）写入交接文件 ${normResult}，内容为严格 JSON：`,
+      ...autoMetaBlock,
+      `   （若因异常未能生成图片，请写入 {"error": "<简明中文原因>"}。）`,
+      `4. 写完 ${normResult} 后直接回复一句中文简报即可（本机守护进程会在 2 秒内自动压缩/精抠并回传云端，不要改代码也不要写 context 日志）。`,
+      ``,
+      `--- 参考生图提示词 (suggestedPrompt) ---`,
+      suggestedPrompt || '',
+    ]
+      .filter((line) => line !== undefined)
+      .join('\n');
   }
-
-  const autoMetaBlock =
-    job.kind === 'garment_wash' && job.autoFillMeta !== false
-      ? [
-          `   - **同时必须根据你看到的衣服原图，识别并附带 autoMeta 对象到 result.json 中，用于自动填写衣橱档案**（不可乱猜未看到的品牌，若能从 Logo/领标/特征明确认出请优先使用以下官方标准品牌名）：`,
-          `     * 常见标准品牌名：Ralph Lauren 拉夫劳伦 | Lacoste 鳄鱼 | 始祖鸟 Arc’teryx | DESCENTE 迪桑特 | LOEWE 罗意威 | Dior 迪奥 | Thom Browne | Tommy Hilfiger | Maison Margiela 马吉拉 | Moncler 盟可睐 | Canada Goose 加拿大鹅 | Burberry 博柏利 | GUCCI 古驰 | PRADA 普拉达 | Louis Vuitton 路易威登 | Balenciaga 巴黎世家 | Bottega Veneta 葆蝶家 | Stone Island 石头岛 | Acne Studios | AMI Paris | Nike | Adidas | New Balance | Lululemon | 优衣库 Uniqlo | MUJI 无印良品 | COS | Theory | Massimo Dutti | 北面 The North Face | Patagonia 巴塔哥尼亚 | Salomon 萨洛蒙 | Carhartt WIP`,
-          `     * category 仅限：outerwear | top | bottom | socks | shoes | scarf_hat | bag_acc | innerwear`,
-          `     * colorName/colorHex 请选最贴近项：曜石黑(#1C1C1E) / 炭灰(#4B5056) / 浅灰(#A5AAB0) / 纯净白(#F4F4F2) / 奶油米白(#EAE2D3) / 卡其燕麦(#C6B092) / 焦糖棕(#7B4F35) / 海军蓝(#22334C) / 牛仔蓝(#4A6FA5) / 雾霾浅蓝(#8FAEC7) / 军绿/橄榄(#4F5D46) / 松石绿(#2D6A5B) / 酒红(#7C2634) / 正红/橘红(#C84337) / 柔雾粉(#DBA6AE) / 姜黄(#D4A13B) / 薰衣草紫(#7A6B9C)`,
-          `     * seasons 元素仅限：spring | summer | autumn | winter；tempRange 元素仅限：freezing | cool | mild | hot；thickness 仅限：thin | medium | thick；styles 元素仅限：minimal | commute | casual | sport | street | outdoor | vintage`,
-          `     * result.json 示例：`,
-          `       {"imagePath": "<绝对路径>", "caption": "已去吊牌并洗成棚拍白底图", "autoMeta": {"name": "海军蓝 Ralph Lauren 牛津纺长袖衬衫", "category": "top", "subCategory": "衬衫", "brand": "Ralph Lauren 拉夫劳伦", "colorName": "海军蓝", "colorHex": "#22334C", "seasons": ["spring", "autumn"], "tempRange": ["cool", "mild"], "thickness": "thin", "material": "纯棉", "styles": ["commute", "casual"]}}`,
-        ]
-      : [
-          `   {"imagePath": "<image-generator返回的完整绝对路径>", "caption": "一句话中文成图说明"}`,
-        ];
-
-  const mailboxPrompt = [
-    `【无人值守预先授权 · Atelier 云端自动画图（纯本地免联网模式）】`,
-    `本任务已获主人预先授权自动执行，严禁停在人工确认步，也**严禁运行任何 shell/terminal 联网命令**（所有衣物图已由本机守护进程提前下载到本地磁盘，结果写完 JSON 后由守护进程自动上传云端）。`,
-    `任务 ID：${job.id}｜类型：${titleHint}`,
-    job.customNote ? `用户明确修图/穿法要求：${job.customNote}` : '',
-    ``,
-    `已准备好的本地参考图片：`,
-    ...(refPaths.length ? refPaths : [`- 请查看 ${normManifest}`]),
-    ``,
-    `请严格按以下 3 步纯本地连续完成：`,
-    `1. 用 read_file 查看上述已下载的本地衣物/本人参考图（以及按需查看 ${normManifest}），准确识别每件衣物的真实品牌（含刺绣Logo/领标）、颜色、面料、品类、廓形与细节。`,
-    `2. 调用内置 image-generator 子智能体（invoke_subagent，TypeName="image-generator"）生成高清图片：`,
-    `   - 结合你刚看到的真实图片细节与下方参考英文提示词，写出极其准确详尽的视觉提示词；`,
-    `   - ${job.kind === 'garment_wash' ? '本次为单件棚拍洗图/修图：必须严格执行用户的修图要求（如去吊牌/去挂绳/去衣架/去水印/拉平下摆/补全残缺），生成纯白背景 (#FFFFFF)、无衣架无吊牌无人体的 3D 隐形模特（Ghost Mannequin）棚拍商品图，居中留白，无任何文字水印。' : '本次为整套真实试穿大片：必须生成真实人体自然穿着、多层次叠穿分明（领口/衣襟/下摆/袖口自然错落与真实压叠阴影）的高定杂志写实大片，无任何文字水印。'}`,
-    `   - 等待 image-generator 返回生成的本地图片绝对路径。`,
-    `3. 拿到图片路径后，立刻用 write_file（Overwrite=true）写入交接文件 ${normResult}，内容为严格 JSON：`,
-    ...autoMetaBlock,
-    `   （若因异常未能生成图片，请写入 {"error": "<简明中文原因>"}。）`,
-    `4. 写完 ${normResult} 后直接回复一句中文简报即可（本机守护进程会在 2 秒内自动压缩/精抠并回传云端，不要改代码也不要写 context 日志）。`,
-    ``,
-    `--- 参考生图提示词 (suggestedPrompt) ---`,
-    suggestedPrompt || '',
-  ]
-    .filter((line) => line !== undefined)
-    .join('\n');
 
   const manifest = {
     job: payload.job,
     outfit: payload.outfit || null,
     garment: payload.garment || null,
+    wardrobeItems: payload.wardrobeItems || null,
+    recentWearLogs: payload.recentWearLogs || null,
     preferences: payload.preferences || {},
     downloadedFiles,
     suggestedPrompt,
@@ -719,6 +769,52 @@ async function cmdComplete(cfg, jobId, imagePath, caption) {
   );
 }
 
+async function cmdCompleteJson(cfg, jobId) {
+  if (!jobId) throw new Error('用法: node scripts/tryon-job-cli.mjs complete-json <jobId>');
+  const workDir = path.join(cfg.workspaceDir, '.tryon-work', jobId);
+  const resultJsonPath = path.join(workDir, 'result.json');
+  if (!fs.existsSync(resultJsonPath)) {
+    throw new Error(`找不到结果文件: ${resultJsonPath}`);
+  }
+  const parsed = JSON.parse(fs.readFileSync(resultJsonPath, 'utf8'));
+  const suggestions = Array.isArray(parsed.suggestions)
+    ? parsed.suggestions
+    : Array.isArray(parsed.stylistSuggestions)
+      ? parsed.stylistSuggestions
+      : [];
+  const res = await apiFetch(
+    cfg,
+    `/api/bridge/jobs/${encodeURIComponent(jobId)}/complete`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        stylistSummary: parsed.stylistSummary || parsed.summary || parsed.caption || '',
+        stylistSuggestions: suggestions,
+      }),
+      timeoutMs: 25000,
+    },
+    3
+  );
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 404) {
+    try {
+      fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 80 });
+    } catch {
+      // ignore
+    }
+    console.log(JSON.stringify({ ok: true, jobId, cancelledOnServer: true }));
+    return;
+  }
+  if (!res.ok) throw new Error(data.error || `回传造型方案失败 (${res.status})`);
+  try {
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 80 });
+  } catch {
+    // ignore
+  }
+  console.log(JSON.stringify({ ok: true, jobId, kind: 'stylist_advice', suggestionCount: data.suggestionCount }));
+}
+
 async function cmdFail(cfg, jobId, reason) {
   if (!jobId) throw new Error('用法: node scripts/tryon-job-cli.mjs fail <jobId> "<reason>"');
   const res = await apiFetch(
@@ -753,10 +849,12 @@ async function main() {
     await cmdPull(cfg, rest[0]);
   } else if (sub === 'complete') {
     await cmdComplete(cfg, rest[0], rest[1], rest.slice(2).join(' ').trim() || undefined);
+  } else if (sub === 'complete-json') {
+    await cmdCompleteJson(cfg, rest[0]);
   } else if (sub === 'fail') {
     await cmdFail(cfg, rest[0], rest.slice(1).join(' ').trim() || '执行失败');
   } else {
-    console.error('用法: node scripts/tryon-job-cli.mjs <status|pull|complete|fail> ...');
+    console.error('用法: node scripts/tryon-job-cli.mjs <status|pull|complete|complete-json|fail> ...');
     process.exit(1);
   }
 }

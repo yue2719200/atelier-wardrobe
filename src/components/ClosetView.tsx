@@ -837,15 +837,29 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                       title={item.colorName}
                     />
                   </div>
-                  <div className="card-meta-row">
-                    <span className="brand-text" title={item.brand}>
-                      <BrandLogo brand={item.brand} size={18} />
-                      <span>{item.brand}</span>
-                    </span>
-                    <span className="season-tags">
-                      {item.seasons.map((s) => SEASONS.find((x) => x.key === s)?.short).join('·')}
-                    </span>
-                  </div>
+                  {item.brand && item.brand !== '未填品牌' ? (
+                    <div className="card-brand-stack" title={item.brand}>
+                      <div className="card-brand-top">
+                        <span className="card-brand-logo-wrap">
+                          <BrandLogo brand={item.brand} size={20} />
+                        </span>
+                        <span className="season-tags">
+                          {item.seasons.map((s) => SEASONS.find((x) => x.key === s)?.short).join('·')}
+                        </span>
+                      </div>
+                      <div className="card-brand-name">{item.brand}</div>
+                    </div>
+                  ) : (
+                    <div className="card-meta-row">
+                      <span className="brand-text" title={item.brand}>
+                        <BrandLogo brand={item.brand} size={16} />
+                        <span>{item.brand}</span>
+                      </span>
+                      <span className="season-tags">
+                        {item.seasons.map((s) => SEASONS.find((x) => x.key === s)?.short).join('·')}
+                      </span>
+                    </div>
+                  )}
                   <div className="card-sub-row">
                     <span className="loc-text" title={item.storageLocation}>
                       <MapPin size={10} /> {item.storageLocation}

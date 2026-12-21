@@ -648,8 +648,10 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
                     </div>
                     <div className="picker-title">{item.name}</div>
                     <div className="picker-sub picker-brand-line">
-                      <BrandLogo brand={item.brand} size={14} />
-                      <span>
+                      <span className="picker-brand-logo-row">
+                        <BrandLogo brand={item.brand} size={15} />
+                      </span>
+                      <span className="picker-brand-text-row">
                         {item.brand} · {item.colorName}
                       </span>
                     </div>

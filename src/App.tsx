@@ -182,13 +182,18 @@ export const App: React.FC = () => {
       const res = await fetchRenderJobs();
       const prevMap = prevJobStatusRef.current;
       let anyJustDone = false;
+      let anyStylistDone = false;
       let doneLabel = '';
       let failedMsg = '';
       for (const job of res.jobs) {
         const prev = prevMap.get(job.id);
         if ((prev === 'pending' || prev === 'running') && job.status === 'done') {
-          anyJustDone = true;
-          doneLabel = job.outfitName || job.garmentName || '画图任务';
+          if (job.kind === 'stylist_advice') {
+            anyStylistDone = true;
+          } else {
+            anyJustDone = true;
+            doneLabel = job.outfitName || job.garmentName || '画图任务';
+          }
         } else if ((prev === 'pending' || prev === 'running') && job.status === 'failed') {
           failedMsg = job.error || '电脑端执行失败';
         }
@@ -206,8 +211,10 @@ export const App: React.FC = () => {
         const fresh = await loadCatalog('cloud');
         setCatalog(fresh);
         showToast(`电脑 Antigravity 已完成「${doneLabel}」并自动传回云端！`);
+      } else if (anyStylistDone) {
+        showToast('电脑 Antigravity 私人造型师已为你生成定制搭配方案！');
       } else if (failedMsg) {
-        showToast(`电脑画图未完成：${failedMsg}`);
+        showToast(`电脑任务未完成：${failedMsg}`);
       }
     } catch {
       // 忽略网络瞬时抖动
@@ -568,9 +575,58 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteWearLog = async (id: string) => {
+    const removed = catalog.wearLogs.find((w) => w.id === id);
+    const nextLogs = catalog.wearLogs.filter((w) => w.id !== id);
+    let nextItems = catalog.items;
+    if (removed && removed.itemIds.length > 0) {
+      const decSet = new Set(removed.itemIds);
+      nextItems = catalog.items.map((item) =>
+        decSet.has(item.id)
+          ? { ...item, wearCount: Math.max(0, (item.wearCount || 0) - 1) }
+          : item
+      );
+    }
     await persistCatalog(
-      { ...catalog, wearLogs: catalog.wearLogs.filter((w) => w.id !== id) },
-      '已删除穿衣日记'
+      { ...catalog, items: nextItems, wearLogs: nextLogs },
+      '已删除穿衣日记并同步校准穿着次数'
+    );
+  };
+
+  /** V2.1 编辑已有穿衣日记（改日期/天气/备注/增删衣服）或补记一条新日记，自动校准穿着次数并按日期倒序排列 */
+  const handleSaveWearLog = async (entry: WearLogEntry) => {
+    const existing = catalog.wearLogs.find((w) => w.id === entry.id);
+    const prevIds = new Set(existing?.itemIds ?? []);
+    const nextIds = new Set(entry.itemIds);
+
+    const nextLogs = (
+      existing
+        ? catalog.wearLogs.map((w) => (w.id === entry.id ? entry : w))
+        : [entry, ...catalog.wearLogs]
+    )
+      .slice()
+      .sort((a, b) => {
+        const dateDiff = b.date.localeCompare(a.date);
+        if (dateDiff !== 0) return dateDiff;
+        return b.createdAt.localeCompare(a.createdAt);
+      })
+      .slice(0, 120);
+
+    const nextItems = catalog.items.map((item) => {
+      const wasIn = prevIds.has(item.id);
+      const nowIn = nextIds.has(item.id);
+      if (!wasIn && !nowIn) return item;
+      const delta = (nowIn ? 1 : 0) - (wasIn ? 1 : 0);
+      const latestLog = nextLogs.find((l) => l.itemIds.includes(item.id));
+      return {
+        ...item,
+        wearCount: Math.max(0, (item.wearCount || 0) + delta),
+        lastWornAt: latestLog ? `${latestLog.date}T12:00:00.000Z` : item.lastWornAt,
+      };
+    });
+
+    await persistCatalog(
+      { ...catalog, items: nextItems, wearLogs: nextLogs },
+      existing ? `已更新 ${entry.date} 的穿衣日记` : `已补记 ${entry.date} 的穿衣日记`
     );
   };
 
@@ -738,6 +794,32 @@ export const App: React.FC = () => {
         : bridgeOnline
           ? `已派单给电脑修图「${item.name}」${opts?.autoFillMeta !== false ? '并自动识图填标签' : ''}，完成后自动刷新！`
           : `已加入云端修图队列：电脑开机启动 Antigravity 后自动修完回传！`
+    );
+  };
+
+  /** V2.1 一键派单给电脑 Antigravity 私人造型师，免 API Key 结合衣橱与天气生成定制搭配方案 */
+  const handleDispatchStylistAdvice = async (opts: { prompt: string; occasion: string }) => {
+    if (mode !== 'cloud') {
+      showToast('请先切换到 Cloudflare 云同步模式再使用电脑 Antigravity 造型师');
+      return;
+    }
+    const weatherText = weather
+      ? `${weather.city} ${weather.temp}°C ${weather.weatherLabel}（体感 ${weather.apparentTemp}°C，${weather.tempMin}°~${weather.tempMax}°，降水 ${weather.precipProb}%）`
+      : undefined;
+    const res = await enqueueRenderJob({
+      kind: 'stylist_advice',
+      stylistPrompt: opts.prompt,
+      stylistOccasion: opts.occasion,
+      stylistWeather: weatherText,
+    });
+    prevJobStatusRef.current.set(res.job.id, res.job.status);
+    await refreshRenderJobs();
+    showToast(
+      res.deduplicated
+        ? '电脑 Antigravity 造型师正在为你构思搭配方案，请稍候…'
+        : bridgeOnline
+          ? '已派单给电脑 Antigravity 私人造型师，约 15–25 秒自动返回方案！'
+          : '已加入云端队列：待电脑启动 Antigravity 桥接后自动生成造型方案！'
     );
   };
 
@@ -969,6 +1051,7 @@ export const App: React.FC = () => {
               weather={weather}
               aiSettings={aiSettings}
               renderJobs={renderJobs}
+              bridgeOnline={bridgeOnline}
               onRefreshWeather={refreshWeather}
               onApplySlotsToStudio={(nextSlots, outfit) => {
                 setSlots(nextSlots);
@@ -977,8 +1060,10 @@ export const App: React.FC = () => {
                 showToast('已载入至 AI 试穿工坊');
               }}
               onDispatchOutfitTryOn={handleDispatchOutfitTryOn}
+              onDispatchStylistAdvice={handleDispatchStylistAdvice}
               onCancelRenderJob={handleCancelRenderJob}
               onDeleteOutfit={handleDeleteOutfit}
+              onSaveWearLog={handleSaveWearLog}
               onDeleteWearLog={handleDeleteWearLog}
               onOpenSettings={() => setSettingsOpen(true)}
             />

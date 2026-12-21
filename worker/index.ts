@@ -45,7 +45,7 @@ interface BridgeSeenRecord {
 
 interface RenderJob {
   id: string;
-  kind: 'outfit_tryon' | 'garment_wash';
+  kind: 'outfit_tryon' | 'garment_wash' | 'stylist_advice';
   status: 'pending' | 'running' | 'done' | 'failed';
   createdAt: string;
   updatedAt: string;
@@ -64,6 +64,19 @@ interface RenderJob {
   garmentSide?: 'front' | 'back';
   sourceImageId?: string;
   autoFillMeta?: boolean;
+  stylistPrompt?: string;
+  stylistOccasion?: string;
+  stylistWeather?: string;
+  stylistSummary?: string;
+  stylistSuggestions?: Array<{
+    id: string;
+    title: string;
+    reason: string;
+    score: number;
+    slots: Record<string, string | string[] | undefined>;
+    tags: string[];
+    source: 'ai';
+  }>;
 }
 
 interface RenderQueueRecord {
@@ -613,6 +626,51 @@ export default {
                 avatarImageId: prefs.avatarImageId || null,
               },
             });
+          } else if (claimed.kind === 'stylist_advice') {
+            const readyItems = allItems
+              .filter(
+                (it) =>
+                  !it.isPrivate &&
+                  it.category !== 'innerwear' &&
+                  (it.status === 'in_closet' || !it.status)
+              )
+              .map((it) => ({
+                id: it.id,
+                name: it.name,
+                category: it.category,
+                subCategory: it.subCategory,
+                brand: it.brand,
+                colorName: it.colorName,
+                seasons: it.seasons,
+                tempRange: it.tempRange,
+                thickness: it.thickness,
+                material: it.material || '',
+                styles: it.styles || [],
+                wearCount: it.wearCount || 0,
+                lastWornAt: it.lastWornAt || null,
+                note: it.note || '',
+              }));
+            const recentWearLogs = (Array.isArray(catalog.wearLogs) ? catalog.wearLogs : [])
+              .slice(0, 7)
+              .map((w: any) => ({
+                date: w.date,
+                weatherSummary: w.weatherSummary || '',
+                itemIds: Array.isArray(w.itemIds) ? w.itemIds : [],
+                note: w.note || '',
+              }));
+            return json({
+              ok: true,
+              job: claimed,
+              wardrobeItems: readyItems,
+              recentWearLogs,
+              preferences: {
+                city: prefs.city || '上海',
+                bodyShape: prefs.bodyShape || 'standard',
+                modelGender: prefs.modelGender || 'male',
+                modelHeightCm: prefs.modelHeightCm || 175,
+                modelWeightKg: prefs.modelWeightKg || 68,
+              },
+            });
           } else {
             const foundGarment = allItems.find((it) => it.id === claimed.garmentId) || null;
             const fallbackGarment =
@@ -643,7 +701,7 @@ export default {
           }
         }
 
-        // B4. 完成任务：写入高清 WebP 到 KV 并自动绑定到衣橱目录
+        // B4. 完成任务：图像类写入高清 WebP 到 KV；造型师任务保存搭配方案 JSON
         const doneMatch = pathname.match(/^\/api\/bridge\/jobs\/([a-zA-Z0-9_-]{6,64})\/complete$/);
         if (doneMatch && request.method === 'POST') {
           await touchBridgeSeen(env, request.headers.get('X-Bridge-Host'));
@@ -652,6 +710,15 @@ export default {
             imageBase64?: string;
             contentType?: string;
             caption?: string;
+            stylistSummary?: string;
+            stylistSuggestions?: Array<{
+              id?: string;
+              title?: string;
+              reason?: string;
+              score?: number;
+              slots?: Record<string, unknown>;
+              tags?: string[];
+            }>;
             autoMeta?: {
               name?: string;
               category?: string;
@@ -666,6 +733,91 @@ export default {
               styles?: string[];
             };
           } | null;
+
+          const { jobs } = await loadRenderQueue(env);
+          const idx = jobs.findIndex((j) => j.id === jobId);
+          if (idx === -1) return json({ error: '任务不存在' }, 404);
+          const target = jobs[idx];
+          const nowIso = new Date().toISOString();
+
+          // 分支 1：Antigravity 私人造型师纯文本/JSON 方案回传
+          if (target.kind === 'stylist_advice') {
+            const rawList = Array.isArray(body?.stylistSuggestions) ? body!.stylistSuggestions : [];
+            if (rawList.length === 0) {
+              return json({ error: '缺少 stylistSuggestions 搭配方案列表' }, 400);
+            }
+            const catalog = ((await env.WARDROBE_KV.get(CATALOG_KEY, 'json')) || defaultCatalog()) as any;
+            const validIdSet = new Set<string>(
+              (Array.isArray(catalog.items) ? catalog.items : []).map((it: any) => String(it.id))
+            );
+            const allowedSlotKeys = ['outerwear', 'midlayer', 'top', 'bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'];
+            const cleaned = rawList
+              .slice(0, 4)
+              .map((s, sIdx) => {
+                const rawSlots = (s?.slots && typeof s.slots === 'object' ? s.slots : {}) as Record<string, unknown>;
+                const cleanSlots: Record<string, string | string[] | undefined> = {};
+                if (Array.isArray(rawSlots.upperLayers)) {
+                  const arr = Array.from(
+                    new Set(
+                      rawSlots.upperLayers
+                        .filter((x): x is string => typeof x === 'string' && validIdSet.has(x))
+                        .slice(0, 6)
+                    )
+                  );
+                  if (arr.length > 0) cleanSlots.upperLayers = arr;
+                }
+                for (const k of allowedSlotKeys) {
+                  const v = rawSlots[k];
+                  if (typeof v === 'string' && validIdSet.has(v)) {
+                    cleanSlots[k] = v;
+                  }
+                }
+                const upper = extractUpperLayers(cleanSlots);
+                if (upper.length > 0 && !cleanSlots.upperLayers) {
+                  cleanSlots.upperLayers = upper;
+                }
+                const pickedCount = upper.length + ['bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc'].filter((k) => Boolean(cleanSlots[k])).length;
+                if (pickedCount === 0) return null;
+                return {
+                  id: `agy_sug_${jobId}_${sIdx + 1}`,
+                  title: String(s?.title || `Antigravity 造型方案 ${sIdx + 1}`).trim().slice(0, 48),
+                  reason: String(s?.reason || '根据你当前衣橱版型、材质与气温为你定制的层次搭配。').trim().slice(0, 360),
+                  score: Math.min(99, Math.max(70, Math.round(Number(s?.score) || 92))),
+                  slots: cleanSlots,
+                  tags: Array.isArray(s?.tags)
+                    ? s.tags.filter((t): t is string => typeof t === 'string' && Boolean(t.trim())).slice(0, 4)
+                    : ['Antigravity 定制'],
+                  source: 'ai' as const,
+                };
+              })
+              .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+            if (cleaned.length === 0) {
+              return json({ error: '回传的方案未匹配到你衣橱中的有效衣物 ID' }, 400);
+            }
+            jobs[idx] = {
+              ...target,
+              status: 'done',
+              stylistSummary: body?.stylistSummary
+                ? String(body.stylistSummary).trim().slice(0, 260)
+                : body?.caption
+                  ? String(body.caption).trim().slice(0, 260)
+                  : undefined,
+              stylistSuggestions: cleaned,
+              completedAt: nowIso,
+              updatedAt: nowIso,
+              error: undefined,
+            };
+            await saveRenderQueue(env, jobs);
+            return json({
+              ok: true,
+              jobId,
+              kind: 'stylist_advice',
+              suggestionCount: cleaned.length,
+            });
+          }
+
+          // 分支 2：整套试穿 / 单件棚拍洗图（图像回传）
           if (!body?.imageBase64) {
             return json({ error: '缺少 imageBase64 图像数据' }, 400);
           }
@@ -678,13 +830,7 @@ export default {
             return json({ error: '回传图片体积超出 5MB 限制' }, 413);
           }
 
-          const { jobs } = await loadRenderQueue(env);
-          const idx = jobs.findIndex((j) => j.id === jobId);
-          if (idx === -1) return json({ error: '任务不存在' }, 404);
-          const target = jobs[idx];
-
           const newImgId = crypto.randomUUID().replace(/-/g, '');
-          const nowIso = new Date().toISOString();
           await env.WARDROBE_KV.put(`img:${newImgId}`, bytes, {
             metadata: {
               contentType,
@@ -1047,7 +1193,7 @@ export default {
 
       if (pathname === '/api/tryon/jobs' && request.method === 'POST') {
         const body = (await request.json().catch(() => null)) as {
-          kind?: 'outfit_tryon' | 'garment_wash';
+          kind?: 'outfit_tryon' | 'garment_wash' | 'stylist_advice';
           outfitId?: string;
           outfitName?: string;
           slots?: Record<string, string | string[] | undefined>;
@@ -1059,9 +1205,17 @@ export default {
           garmentSide?: 'front' | 'back';
           sourceImageId?: string;
           autoFillMeta?: boolean;
+          stylistPrompt?: string;
+          stylistOccasion?: string;
+          stylistWeather?: string;
         } | null;
 
-        const kind = body?.kind === 'garment_wash' ? 'garment_wash' : 'outfit_tryon';
+        const kind =
+          body?.kind === 'garment_wash'
+            ? 'garment_wash'
+            : body?.kind === 'stylist_advice'
+              ? 'stylist_advice'
+              : 'outfit_tryon';
         if (kind === 'outfit_tryon' && !body?.outfitId && !body?.slots) {
           return json({ error: '缺少穿搭信息，无法派单' }, 400);
         }
@@ -1073,11 +1227,15 @@ export default {
         const existing = jobs.find((j) => {
           if (j.status !== 'pending' && j.status !== 'running') return false;
           if (kind === 'outfit_tryon') {
+            if (j.kind !== 'outfit_tryon') return false;
             if (body?.outfitId && j.outfitId === body.outfitId) return true;
             if (body?.slots && j.slots && slotsSignature(j.slots) === slotsSignature(body.slots)) {
               return true;
             }
             return false;
+          }
+          if (kind === 'stylist_advice') {
+            return j.kind === 'stylist_advice';
           }
           return (
             j.kind === 'garment_wash' &&
@@ -1100,17 +1258,29 @@ export default {
           outfitId: body?.outfitId,
           outfitName: body?.outfitName ? String(body.outfitName).slice(0, 80) : undefined,
           slots: body?.slots,
-          viewMode: body?.viewMode || 'front',
-          scene: body?.scene || 'editorial_warm',
+          viewMode: kind === 'outfit_tryon' ? body?.viewMode || 'front' : undefined,
+          scene: kind === 'outfit_tryon' ? body?.scene || 'editorial_warm' : undefined,
           customNote: body?.customNote ? String(body.customNote).slice(0, 200) : undefined,
           garmentId: body?.garmentId,
           garmentName: body?.garmentName ? String(body.garmentName).slice(0, 80) : undefined,
-          garmentSide: body?.garmentSide === 'back' ? 'back' : 'front',
+          garmentSide: kind === 'garment_wash' ? (body?.garmentSide === 'back' ? 'back' : 'front') : undefined,
           sourceImageId:
             typeof body?.sourceImageId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(body.sourceImageId)
               ? body.sourceImageId
               : undefined,
           autoFillMeta: kind === 'garment_wash' ? body?.autoFillMeta !== false : undefined,
+          stylistPrompt:
+            kind === 'stylist_advice'
+              ? String(body?.stylistPrompt || '结合当前天气与衣橱，帮我推荐 3 套最出彩的穿搭方案').trim().slice(0, 260)
+              : undefined,
+          stylistOccasion:
+            kind === 'stylist_advice' && body?.stylistOccasion
+              ? String(body.stylistOccasion).trim().slice(0, 32)
+              : undefined,
+          stylistWeather:
+            kind === 'stylist_advice' && body?.stylistWeather
+              ? String(body.stylistWeather).trim().slice(0, 80)
+              : undefined,
         };
         await saveRenderQueue(env, [newJob, ...jobs]);
         return json({ ok: true, job: newJob });

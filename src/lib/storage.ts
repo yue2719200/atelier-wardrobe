@@ -501,6 +501,9 @@ export interface EnqueueRenderJobInput {
   garmentSide?: 'front' | 'back';
   sourceImageId?: string;
   autoFillMeta?: boolean;
+  stylistPrompt?: string;
+  stylistOccasion?: string;
+  stylistWeather?: string;
 }
 
 export async function enqueueRenderJob(

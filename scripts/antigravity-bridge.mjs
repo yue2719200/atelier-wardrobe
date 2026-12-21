@@ -230,6 +230,10 @@ async function scanLocalResults(cfg) {
       if (parsed.error) {
         log('WARN', `收到本地失败回执 ${jobId}: ${parsed.error}`);
         await runCli(cfg, ['fail', jobId, String(parsed.error)]);
+      } else if (Array.isArray(parsed.suggestions) || Array.isArray(parsed.stylistSuggestions)) {
+        log('INFO', `收到本地私人造型师回执 ${jobId}，开始回传搭配方案至云端…`);
+        const out = await runCli(cfg, ['complete-json', jobId], 60000);
+        log('INFO', `回传造型方案成功 (${jobId}): ${out}`);
       } else if (parsed.imagePath) {
         if (!fs.existsSync(parsed.imagePath)) {
           log('WARN', `结果图片路径暂不存在 (${jobId}): ${parsed.imagePath}`);
@@ -309,7 +313,7 @@ async function pollOnce(cfg, { dryRun = false } = {}) {
   }
 
   const job = data.nextJob;
-  log('INFO', `发现待画任务 ${job.id} (${job.kind}: ${job.outfitName || job.garmentName || ''})，本机先认领并下载参考图…`);
+  log('INFO', `发现待办任务 ${job.id} (${job.kind}: ${job.outfitName || job.garmentName || job.stylistPrompt || ''})，本机先认领并准备上下文…`);
 
   // Step 1: 由本机非沙盒守护进程先完成认领 + 下载全部衣服图/底照到 .tryon-work/<jobId>/
   let manifest;
