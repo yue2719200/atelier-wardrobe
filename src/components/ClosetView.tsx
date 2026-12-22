@@ -87,6 +87,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<CategoryKey | 'all'>('all');
+  const [subCatFilter, setSubCatFilter] = useState<string>('all');
   const [seasonFilter, setSeasonFilter] = useState<SeasonKey | 'all'>('all');
   const [brandFilter, setBrandFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<GarmentStatus | 'all'>('all');
@@ -147,6 +148,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   const hasAnyFilter =
     Boolean(search.trim()) ||
     catFilter !== 'all' ||
+    subCatFilter !== 'all' ||
     seasonFilter !== 'all' ||
     brandFilter !== 'all' ||
     statusFilter !== 'all' ||
@@ -155,6 +157,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   const resetAllFilters = () => {
     setSearch('');
     setCatFilter('all');
+    setSubCatFilter('all');
     setSeasonFilter('all');
     setBrandFilter('all');
     setStatusFilter('all');
@@ -182,6 +185,45 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
   }, [items, showPrivate]);
 
+  /** V2.1.1 选中一级分类后实时生成二级细分品类（已有件数优先排前，兼容自定义二级名） */
+  const subCategoriesWithCount = useMemo(() => {
+    if (catFilter === 'all') return [];
+    const presetList = CATEGORY_MAP[catFilter].subCategories.map((s) => s.name);
+    const presetOrder = new Map<string, number>(presetList.map((n, i) => [n, i]));
+    const countMap = new Map<string, number>();
+    for (const name of presetList) countMap.set(name, 0);
+    for (const item of items) {
+      if (item.category !== catFilter) continue;
+      if (item.isPrivate && !showPrivate && catFilter !== 'innerwear') continue;
+      const sub = (item.subCategory || '').trim();
+      if (!sub) continue;
+      countMap.set(sub, (countMap.get(sub) ?? 0) + 1);
+    }
+    return Array.from(countMap.entries()).sort((a, b) => {
+      const aHas = a[1] > 0 ? 1 : 0;
+      const bHas = b[1] > 0 ? 1 : 0;
+      if (aHas !== bHas) return bHas - aHas;
+      if (a[1] !== b[1]) return b[1] - a[1];
+      return (presetOrder.get(a[0]) ?? 999) - (presetOrder.get(b[0]) ?? 999);
+    });
+  }, [items, catFilter, showPrivate]);
+
+  /** 品牌快捷条随一级/二级分类联动统计，避免点出空结果 */
+  const scopedBrandsWithCount = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of items) {
+      if (item.isPrivate && !showPrivate && catFilter !== 'innerwear') continue;
+      if (catFilter !== 'all' && item.category !== catFilter) continue;
+      if (subCatFilter !== 'all' && item.subCategory !== subCatFilter) continue;
+      const b = item.brand || '未填品牌';
+      map.set(b, (map.get(b) ?? 0) + 1);
+    }
+    if (brandFilter !== 'all' && !map.has(brandFilter)) {
+      map.set(brandFilter, 0);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [items, showPrivate, catFilter, subCatFilter, brandFilter]);
+
   const locationsWithCount = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of items) {
@@ -207,6 +249,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
     return activeItems.filter((item) => {
       if (item.isPrivate && !showPrivate && catFilter !== 'innerwear') return false;
       if (catFilter !== 'all' && item.category !== catFilter) return false;
+      if (subCatFilter !== 'all' && item.subCategory !== subCatFilter) return false;
       if (seasonFilter !== 'all' && !item.seasons.includes(seasonFilter)) return false;
       if (brandFilter !== 'all' && item.brand !== brandFilter) return false;
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
@@ -221,6 +264,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
     activeItems,
     showPrivate,
     catFilter,
+    subCatFilter,
     seasonFilter,
     brandFilter,
     statusFilter,
@@ -494,7 +538,10 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
           <button
             type="button"
             className={`filter-pill ${catFilter === 'all' ? 'active' : ''}`}
-            onClick={() => setCatFilter('all')}
+            onClick={() => {
+              setCatFilter('all');
+              setSubCatFilter('all');
+            }}
           >
             全部
           </button>
@@ -509,6 +556,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                 className={`filter-pill ${catFilter === c.key ? 'active' : ''}`}
                 onClick={() => {
                   setCatFilter(c.key);
+                  setSubCatFilter('all');
                   if (c.key === 'innerwear') setShowPrivate(true);
                 }}
               >
@@ -539,7 +587,45 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
           ))}
         </div>
 
-        {brandsWithCount.length > 0 && (
+        {/* V2.1.1 选中一级大类后平滑展开二级细分品类条 */}
+        <AnimatePresence initial={false}>
+          {catFilter !== 'all' && subCategoriesWithCount.length > 0 && (
+            <motion.div
+              key={`subcat-${catFilter}`}
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+              style={{ overflow: 'hidden' }}
+            >
+              <div className="subcat-filter-strip" role="group" aria-label="二级细分品类筛选">
+                <span className="subcat-strip-label">细分</span>
+                <button
+                  type="button"
+                  className={`subcat-pill ${subCatFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => setSubCatFilter('all')}
+                >
+                  全部{CATEGORY_MAP[catFilter].shortLabel}
+                </button>
+                {subCategoriesWithCount.map(([subName, cnt]) => (
+                  <button
+                    key={subName}
+                    type="button"
+                    className={`subcat-pill ${subCatFilter === subName ? 'active' : ''} ${
+                      cnt === 0 ? 'is-empty' : ''
+                    }`}
+                    onClick={() => setSubCatFilter(subCatFilter === subName ? 'all' : subName)}
+                  >
+                    <span>{subName}</span>
+                    <small>{cnt}</small>
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {scopedBrandsWithCount.length > 0 && (
           <div className="brand-filter-strip">
             <button
               type="button"
@@ -548,7 +634,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
             >
               全部品牌
             </button>
-            {brandsWithCount.slice(0, 14).map(([b, cnt]) => (
+            {scopedBrandsWithCount.slice(0, 14).map(([b, cnt]) => (
               <button
                 key={b}
                 type="button"
