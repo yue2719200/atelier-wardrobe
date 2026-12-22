@@ -796,8 +796,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
           )}
         </div>
       ) : (
-        <motion.div layout className="closet-grid">
-          <AnimatePresence mode="popLayout">
+        <div className="closet-grid">
           {filteredItems.map((item, idx) => {
             const isFlipped = Boolean(flippedIds[item.id]) && Boolean(item.backImageId);
             const unit = CATEGORY_MAP[item.category].unitLabel;
@@ -816,13 +815,12 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
             return (
               <motion.article
                 key={item.id}
-                layout="position"
-                initial={{ opacity: 0, y: 14, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.92 }}
+                layout={reorderMode ? 'position' : false}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
                 transition={{
-                  duration: 0.25,
-                  delay: reorderMode ? 0 : Math.min(idx, 10) * 0.025,
+                  duration: 0.22,
+                  delay: reorderMode ? 0 : Math.min(idx, 8) * 0.02,
                   ease: EASE_EDITORIAL,
                 }}
                 className={`garment-card ${!isInCloset ? 'card-not-ready' : ''} ${
@@ -1113,8 +1111,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
               </motion.article>
             );
           })}
-          </AnimatePresence>
-        </motion.div>
+        </div>
       )}
 
       {/* V2.2 单品高定档案预览抽屉（放大正反图、完整参数与 CPW、一键试穿/修图/+1穿次） */}

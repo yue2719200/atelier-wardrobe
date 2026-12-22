@@ -1,4 +1,4 @@
-const CACHE_NAME = 'atelier-wardrobe-shell-v20';
+const CACHE_NAME = 'atelier-wardrobe-shell-v21';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

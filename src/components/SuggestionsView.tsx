@@ -579,10 +579,9 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
       {/* 区块 1：AI 私人造型师（支持电脑 Antigravity 免 Key + 自填 API） */}
       {showStylistBlock && (
         <motion.section
-          layout="position"
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: EASE_EDITORIAL }}
+          transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
           className="collapsible-section ai-stylist-panel"
         >
           <div
@@ -813,10 +812,9 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
       {/* 区块 2：推荐搭配列表 */}
       {showStylistBlock && (
         <motion.section
-          layout="position"
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.04, ease: EASE_EDITORIAL }}
+          transition={{ duration: 0.26, delay: 0.03, ease: EASE_EDITORIAL }}
           className="collapsible-section"
         >
           <div
@@ -896,7 +894,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                       <p>至少录入 1 件上装和 1 件下装（且处于「在柜可穿」状态），即可自动生成每日推荐搭配。</p>
                     </div>
                   ) : (
-                    <motion.div layout className="suggestion-grid">
+                    <div className="suggestion-grid">
                       {displaySuggestions.map((sug, idx) => {
                         const slotItems = getAllSelectedItemIds(sug.slots)
                           .map((id) => itemsById.get(id))
@@ -905,12 +903,11 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                         return (
                           <motion.div
                             key={sug.id}
-                            layout="position"
-                            initial={{ opacity: 0, y: 12 }}
+                            initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{
-                              duration: 0.26,
-                              delay: Math.min(idx, 6) * 0.04,
+                              duration: 0.22,
+                              delay: Math.min(idx, 6) * 0.03,
                               ease: EASE_EDITORIAL,
                             }}
                           >
@@ -968,7 +965,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                           </motion.div>
                         );
                       })}
-                    </motion.div>
+                    </div>
                   )}
                 </div>
               </motion.div>
@@ -980,10 +977,9 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
       {/* 区块 3：穿衣日记时间轴（V2.1 支持编辑、改日期、补记与增删单品） */}
       {showDiaryBlock && (
         <motion.section
-          layout="position"
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.08, ease: EASE_EDITORIAL }}
+          transition={{ duration: 0.26, delay: 0.06, ease: EASE_EDITORIAL }}
           className="collapsible-section"
         >
           <div
@@ -1050,27 +1046,24 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                       <p>在「AI 试穿穿搭」点「记今日穿着」或直接点右上角「+ 补记日记」，按日期沉淀你的穿衣档案。</p>
                     </div>
                   ) : (
-                    <motion.div layout className="diary-timeline-grid">
-                      <AnimatePresence mode="popLayout">
-                        {wearLogs.slice(0, 24).map((log, idx) => {
-                          const wornItems = log.itemIds
-                            .map((id) => itemsById.get(id))
-                            .filter((x): x is GarmentItem => Boolean(x));
-                          const badge = parseDateBadge(log.date);
-                          return (
-                            <motion.article
-                              key={log.id}
-                              layout="position"
-                              initial={{ opacity: 0, y: 12 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, scale: 0.94 }}
-                              transition={{
-                                duration: 0.24,
-                                delay: Math.min(idx, 6) * 0.03,
-                                ease: EASE_EDITORIAL,
-                              }}
-                              className="suggestion-card diary-entry-card editorial-lift-card"
-                            >
+                    <div className="diary-timeline-grid">
+                      {wearLogs.slice(0, 24).map((log, idx) => {
+                        const wornItems = log.itemIds
+                          .map((id) => itemsById.get(id))
+                          .filter((x): x is GarmentItem => Boolean(x));
+                        const badge = parseDateBadge(log.date);
+                        return (
+                          <motion.article
+                            key={log.id}
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              duration: 0.22,
+                              delay: Math.min(idx, 6) * 0.025,
+                              ease: EASE_EDITORIAL,
+                            }}
+                            className="suggestion-card diary-entry-card editorial-lift-card"
+                          >
                               <div className="diary-card-head">
                                 <div className="diary-date-lockup">
                                   <div className="diary-date-pill">
@@ -1136,8 +1129,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                             </motion.article>
                           );
                         })}
-                      </AnimatePresence>
-                    </motion.div>
+                    </div>
                   )}
                 </div>
               </motion.div>
@@ -1149,10 +1141,9 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
       {/* 区块 4：已保存穿搭 Lookbook */}
       {showLookbookBlock && (
         <motion.section
-          layout="position"
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.12, ease: EASE_EDITORIAL }}
+          transition={{ duration: 0.26, delay: 0.09, ease: EASE_EDITORIAL }}
           className="collapsible-section"
         >
           <div
@@ -1206,7 +1197,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                       <p>在「AI 试穿穿搭」中搭好满意的造型后点击「保存穿搭」，这里会沉淀你的专属 Lookbook，并可一键派给电脑 Antigravity 画真实试穿大片。</p>
                     </div>
                   ) : (
-                    <motion.div layout className="suggestion-grid">
+                    <div className="suggestion-grid">
                       {outfits.map((outfit, idx) => {
                         const slotItems = getAllSelectedItemIds(outfit.slots)
                           .map((id) => itemsById.get(id))
@@ -1222,12 +1213,11 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                         return (
                           <motion.div
                             key={outfit.id}
-                            layout="position"
-                            initial={{ opacity: 0, y: 12 }}
+                            initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{
-                              duration: 0.26,
-                              delay: Math.min(idx, 6) * 0.035,
+                              duration: 0.22,
+                              delay: Math.min(idx, 6) * 0.03,
                               ease: EASE_EDITORIAL,
                             }}
                           >
@@ -1361,7 +1351,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                           </motion.div>
                         );
                       })}
-                    </motion.div>
+                    </div>
                   )}
                 </div>
               </motion.div>
