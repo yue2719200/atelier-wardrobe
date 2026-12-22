@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
   BarChart3,
@@ -36,7 +36,7 @@ import {
 import { GarmentImage } from './GarmentImage';
 import { BrandLogo } from './BrandLogo';
 import { BRAND_CATALOG, BRAND_TIERS } from '../data/brands';
-import { AnimatedNumber, SpotlightCard, SPRING_SNAPPY } from './MotionPrimitives';
+import { AnimatedNumber, EASE_EDITORIAL, SpotlightCard, SPRING_SNAPPY } from './MotionPrimitives';
 
 interface ManagerViewProps {
   mode: StorageMode;
@@ -81,7 +81,7 @@ export const ManagerView: React.FC<ManagerViewProps> = ({
   const [busy, setBusy] = useState(false);
 
   // 新建出差/旅行打包单状态
-  const [tripDest, setTripDest] = useState('上海');
+  const [tripDest, setTripDest] = useState('首尔');
   const [tripDays, setTripDays] = useState(4);
   const [tripOccasion, setTripOccasion] = useState('商务出差');
   const [activePackId, setActivePackId] = useState<string>(packingLists[0]?.id ?? '');
@@ -385,6 +385,14 @@ export const ManagerView: React.FC<ManagerViewProps> = ({
         })}
       </div>
 
+      <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={subTab}
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -6 }}
+        transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+      >
       {/* 1. 收纳位置盘点 */}
       {subTab === 'locations' && (
         <div className="manager-grid">
@@ -394,7 +402,7 @@ export const ManagerView: React.FC<ManagerViewProps> = ({
             locationGroups.map(([loc, list]) => {
               const qtySum = list.reduce((s, i) => s + (i.quantity || 1), 0);
               return (
-                <section key={loc} className="panel-card location-card">
+                <section key={loc} className="panel-card location-card editorial-lift-card">
                   <div className="panel-head-row">
                     <div className="loc-head-title">
                       <MapPin size={15} />
@@ -544,7 +552,7 @@ export const ManagerView: React.FC<ManagerViewProps> = ({
                 type="text"
                 list="trip-cities"
                 className="select-sm"
-                placeholder="目的地（如 上海 / 北京）"
+                placeholder="目的地（如 首尔）"
                 value={tripDest}
                 onChange={(e) => setTripDest(e.target.value)}
               />
@@ -1071,6 +1079,8 @@ export const ManagerView: React.FC<ManagerViewProps> = ({
           </section>
         </div>
       )}
+      </motion.div>
+      </AnimatePresence>
     </div>
   );
 };

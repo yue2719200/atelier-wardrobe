@@ -117,6 +117,7 @@ interface SuggestionsViewProps {
   }) => Promise<void>;
   onDispatchStylistAdvice: (opts: { prompt: string; occasion: string }) => Promise<void>;
   onCancelRenderJob: (jobId: string) => Promise<void>;
+  onUpdateOutfit: (record: OutfitRecord) => Promise<void>;
   onDeleteOutfit: (id: string) => void;
   onSaveWearLog: (entry: WearLogEntry) => Promise<void>;
   onDeleteWearLog: (id: string) => void;
@@ -137,6 +138,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   onDispatchOutfitTryOn,
   onDispatchStylistAdvice,
   onCancelRenderJob,
+  onUpdateOutfit,
   onDeleteOutfit,
   onSaveWearLog,
   onDeleteWearLog,
@@ -187,6 +189,40 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   } | null>(null);
   const [logPickerSearch, setLogPickerSearch] = useState('');
   const [savingLog, setSavingLog] = useState(false);
+
+  // V2.2 Lookbook 穿搭名称/场合/备注编辑弹窗状态
+  const [editingOutfit, setEditingOutfit] = useState<{
+    record: OutfitRecord;
+    name: string;
+    occasion: string;
+    note: string;
+  } | null>(null);
+  const [savingOutfitEdit, setSavingOutfitEdit] = useState(false);
+
+  const openEditOutfitModal = (outfit: OutfitRecord) => {
+    setEditingOutfit({
+      record: outfit,
+      name: outfit.name,
+      occasion: outfit.occasion || OCCASION_OPTIONS[0],
+      note: outfit.note || '',
+    });
+  };
+
+  const handleConfirmSaveOutfitEdit = async () => {
+    if (!editingOutfit || !editingOutfit.name.trim()) return;
+    setSavingOutfitEdit(true);
+    try {
+      await onUpdateOutfit({
+        ...editingOutfit.record,
+        name: editingOutfit.name.trim(),
+        occasion: editingOutfit.occasion,
+        note: editingOutfit.note.trim() || undefined,
+      });
+      setEditingOutfit(null);
+    } finally {
+      setSavingOutfitEdit(false);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -1222,14 +1258,24 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                                     ) : null}
                                   </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  className="icon-btn-sm"
-                                  onClick={() => onDeleteOutfit(outfit.id)}
-                                  title="删除此穿搭"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
+                                <div className="diary-head-actions">
+                                  <button
+                                    type="button"
+                                    className="icon-btn-sm"
+                                    onClick={() => openEditOutfitModal(outfit)}
+                                    title="编辑穿搭名称、场合与备注"
+                                  >
+                                    <Edit3 size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="icon-btn-sm"
+                                    onClick={() => onDeleteOutfit(outfit.id)}
+                                    title="删除此穿搭"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
                               </div>
 
                               {outfit.tryOnImageId && (
@@ -1431,6 +1477,77 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
               >
                 {savingLog ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
                 <span>{savingLog ? '保存中…' : '保存日记'}</span>
+              </button>
+            </div>
+          </MotionModal>
+        )}
+      </AnimatePresence>
+
+      {/* V2.2 Lookbook 穿搭编辑弹窗（改名/改场合/补备注，保留云端 AI 试穿大片） */}
+      <AnimatePresence>
+        {editingOutfit && (
+          <MotionModal size="sm" onClose={() => setEditingOutfit(null)}>
+            <div className="modal-header">
+              <div>
+                <h3>编辑 Lookbook 穿搭</h3>
+                <p className="muted-xs">修改名称、场合与备注，不影响已保存的云端 AI 试穿大片</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setEditingOutfit(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="form-section">
+                <label className="field-label">穿搭名称</label>
+                <input
+                  type="text"
+                  className="input-field"
+                  value={editingOutfit.name}
+                  onChange={(e) => setEditingOutfit({ ...editingOutfit, name: e.target.value })}
+                />
+              </div>
+              <div className="form-section">
+                <label className="field-label">适用场合</label>
+                <div className="tag-wrap">
+                  {OCCASION_OPTIONS.map((occ) => (
+                    <button
+                      key={occ}
+                      type="button"
+                      className={`mini-pill ${editingOutfit.occasion === occ ? 'active' : ''}`}
+                      onClick={() => setEditingOutfit({ ...editingOutfit, occasion: occ })}
+                    >
+                      {occ}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="form-section">
+                <label className="field-label">穿搭备注（选填）</label>
+                <textarea
+                  className="input-field diary-note-textarea"
+                  rows={2}
+                  placeholder="记录穿法细节、配饰搭配或适合温度…"
+                  value={editingOutfit.note}
+                  onChange={(e) => setEditingOutfit({ ...editingOutfit, note: e.target.value })}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn" onClick={() => setEditingOutfit(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-shimmer"
+                disabled={savingOutfitEdit || !editingOutfit.name.trim()}
+                onClick={handleConfirmSaveOutfitEdit}
+              >
+                {savingOutfitEdit ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
+                <span>{savingOutfitEdit ? '保存中…' : '保存修改'}</span>
               </button>
             </div>
           </MotionModal>

@@ -359,11 +359,43 @@ async function main() {
     return;
   }
 
+  let consecutivePollFails = 0;
+
+  const formatNetErr = (err) => {
+    const base = err instanceof Error ? err.message : String(err);
+    const code = err?.cause?.code || err?.code || '';
+    return code ? `${base} (${code})` : base;
+  };
+
+  const scheduleNextPoll = () => {
+    const baseMs = cfg.pollIntervalSec * 1000;
+    const delayMs =
+      consecutivePollFails === 0
+        ? baseMs
+        : consecutivePollFails === 1
+          ? Math.max(baseMs, 30000)
+          : 60000;
+    setTimeout(tickPoll, delayMs);
+  };
+
   const tickPoll = async () => {
     try {
       await pollOnce(cfg);
+      if (consecutivePollFails > 0) {
+        log('INFO', `网络连接已恢复（此前连续异常 ${consecutivePollFails} 次），切回每 ${cfg.pollIntervalSec}s 正常轮询`);
+        consecutivePollFails = 0;
+      }
     } catch (err) {
-      log('WARN', `轮询异常: ${err instanceof Error ? err.message : String(err)}`);
+      consecutivePollFails += 1;
+      if (consecutivePollFails === 1 || consecutivePollFails % 5 === 0) {
+        const nextWaitSec = consecutivePollFails === 1 ? 30 : 60;
+        log(
+          'WARN',
+          `轮询异常（第 ${consecutivePollFails} 次，将在 ${nextWaitSec}s 后退避重试）: ${formatNetErr(err)}`
+        );
+      }
+    } finally {
+      scheduleNextPoll();
     }
   };
 
@@ -376,9 +408,8 @@ async function main() {
   };
 
   await tickMailbox();
-  await tickPoll();
   setInterval(tickMailbox, 2000);
-  setInterval(tickPoll, cfg.pollIntervalSec * 1000);
+  await tickPoll();
 }
 
 main().catch((err) => {

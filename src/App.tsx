@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import {
   ClipboardList,
@@ -14,6 +14,8 @@ import {
   Shirt,
   Sparkles,
   Sun,
+  Trash2,
+  X,
 } from 'lucide-react';
 import type {
   AiSettings,
@@ -59,11 +61,22 @@ import { AuthGate } from './components/AuthGate';
 import { ClosetView } from './components/ClosetView';
 import { buildDefaultPlacements, StylingStudio } from './components/StylingStudio';
 import { SuggestionsView } from './components/SuggestionsView';
-import { ManagerView } from './components/ManagerView';
-import { CutoutEditorModal } from './components/CutoutEditorModal';
-import { BatchImportModal } from './components/BatchImportModal';
-import { SettingsModal } from './components/SettingsModal';
-import { EASE_EDITORIAL, SPRING_SNAPPY } from './components/MotionPrimitives';
+import { GarmentImage } from './components/GarmentImage';
+import { EASE_EDITORIAL, MotionModal, SPRING_SNAPPY } from './components/MotionPrimitives';
+
+// V2.2 按需懒加载次级页面与重型弹窗，首屏主包直降 50%+
+const ManagerView = lazy(() =>
+  import('./components/ManagerView').then((m) => ({ default: m.ManagerView }))
+);
+const CutoutEditorModal = lazy(() =>
+  import('./components/CutoutEditorModal').then((m) => ({ default: m.CutoutEditorModal }))
+);
+const BatchImportModal = lazy(() =>
+  import('./components/BatchImportModal').then((m) => ({ default: m.BatchImportModal }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
 
 type TabKey = 'closet' | 'studio' | 'suggest' | 'manager';
 
@@ -93,6 +106,8 @@ export const App: React.FC = () => {
   }>({ open: false, item: null, initialSide: 'front' });
   const [batchOpen, setBatchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [deleteConfirmItem, setDeleteConfirmItem] = useState<GarmentItem | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
 
@@ -431,21 +446,45 @@ export const App: React.FC = () => {
     await persistCatalog({ ...catalog, packingLists: nextLists }, msg);
   };
 
-  const handleDeleteGarment = async (item: GarmentItem) => {
+  const handleDeleteGarment = (item: GarmentItem) => {
     if (!mode) return;
-    if (!window.confirm(`确认从衣橱中删除「${item.name}」？`)) return;
-    const nextItems = catalog.items.filter((x) => x.id !== item.id);
-    const cleanSlots: OutfitSlots = { ...slots };
-    const cleanUpper = getUpperLayers(cleanSlots).filter((id) => id !== item.id);
-    const updatedSlots = withUpperLayers(cleanSlots, cleanUpper);
-    (['bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc', 'innerwear'] as const).forEach((k) => {
-      if (updatedSlots[k] === item.id) delete updatedSlots[k];
-    });
-    setSlots(updatedSlots);
-    setPlacements((prev) => prev.filter((p) => p.itemId !== item.id));
-    await persistCatalog({ ...catalog, items: nextItems }, `已删除「${item.name}」`);
-    deleteGarmentImage(mode, item.frontImageId);
-    if (item.backImageId) deleteGarmentImage(mode, item.backImageId);
+    setDeleteConfirmItem(item);
+  };
+
+  const handleConfirmDeleteGarment = async () => {
+    if (!mode || !deleteConfirmItem) return;
+    const item = deleteConfirmItem;
+    setDeletingItem(true);
+    try {
+      const nextItems = catalog.items.filter((x) => x.id !== item.id);
+      const cleanSlots: OutfitSlots = { ...slots };
+      const cleanUpper = getUpperLayers(cleanSlots).filter((id) => id !== item.id);
+      const updatedSlots = withUpperLayers(cleanSlots, cleanUpper);
+      (['bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc', 'innerwear'] as const).forEach((k) => {
+        if (updatedSlots[k] === item.id) delete updatedSlots[k];
+      });
+      setSlots(updatedSlots);
+      setPlacements((prev) => prev.filter((p) => p.itemId !== item.id));
+      await persistCatalog({ ...catalog, items: nextItems }, `已删除「${item.name}」`);
+      deleteGarmentImage(mode, item.frontImageId);
+      if (item.backImageId) deleteGarmentImage(mode, item.backImageId);
+      setDeleteConfirmItem(null);
+    } finally {
+      setDeletingItem(false);
+    }
+  };
+
+  const handleQuickWearItem = async (item: GarmentItem) => {
+    const now = new Date().toISOString();
+    const nextItems = catalog.items.map((x) =>
+      x.id === item.id
+        ? { ...x, wearCount: (x.wearCount || 0) + 1, lastWornAt: now, updatedAt: now }
+        : x
+    );
+    await persistCatalog(
+      { ...catalog, items: nextItems },
+      `「${item.name}」穿着次数 +1（累计 ${(item.wearCount || 0) + 1} 次）`
+    );
   };
 
   const handleTryOnStudio = (item: GarmentItem) => {
@@ -498,6 +537,16 @@ export const App: React.FC = () => {
     await persistCatalog(
       { ...catalog, outfits: [record, ...catalog.outfits] },
       `已保存穿搭「${record.name}」`
+    );
+  };
+
+  const handleUpdateOutfit = async (updated: OutfitRecord) => {
+    await persistCatalog(
+      {
+        ...catalog,
+        outfits: catalog.outfits.map((o) => (o.id === updated.id ? updated : o)),
+      },
+      `已更新穿搭「${updated.name}」`
     );
   };
 
@@ -1001,6 +1050,7 @@ export const App: React.FC = () => {
             <ClosetView
               mode={mode}
               items={catalog.items}
+              outfits={catalog.outfits}
               renderJobs={renderJobs}
               onAddNew={() => setEditorState({ open: true, item: null, initialSide: 'front' })}
               onBatchImport={() => setBatchOpen(true)}
@@ -1011,6 +1061,7 @@ export const App: React.FC = () => {
               onTryOn={handleTryOnStudio}
               onReorderItems={handleReorderItems}
               onQuickStatusChange={handleQuickStatusChange}
+              onQuickWearItem={handleQuickWearItem}
               onDispatchGarmentWash={handleDispatchGarmentWash}
               onCancelRenderJob={handleCancelRenderJob}
               onSeedDemo={handleSeedDemo}
@@ -1062,6 +1113,7 @@ export const App: React.FC = () => {
               onDispatchOutfitTryOn={handleDispatchOutfitTryOn}
               onDispatchStylistAdvice={handleDispatchStylistAdvice}
               onCancelRenderJob={handleCancelRenderJob}
+              onUpdateOutfit={handleUpdateOutfit}
               onDeleteOutfit={handleDeleteOutfit}
               onSaveWearLog={handleSaveWearLog}
               onDeleteWearLog={handleDeleteWearLog}
@@ -1070,21 +1122,30 @@ export const App: React.FC = () => {
           )}
 
           {activeTab === 'manager' && (
-            <ManagerView
-              mode={mode}
-              items={catalog.items}
-              packingLists={catalog.packingLists}
-              hiddenBrandIds={hiddenBrandIds}
-              customBrands={customBrands}
-              onEditItem={(item) => setEditorState({ open: true, item, initialSide: 'front' })}
-              onQuickStatusChange={handleQuickStatusChange}
-              onBatchUpdateItems={handleBatchUpdateItems}
-              onSavePackingLists={handleSavePackingLists}
-              onHidePresetBrand={handleHidePresetBrand}
-              onRestorePresetBrand={handleRestorePresetBrand}
-              onRestoreAllBrands={handleRestoreAllBrands}
-              onDeleteCustomBrand={handleDeleteCustomBrand}
-            />
+            <Suspense
+              fallback={
+                <div className="lazy-view-fallback">
+                  <Loader2 size={20} className="spin" />
+                  <span>正在加载衣物管家…</span>
+                </div>
+              }
+            >
+              <ManagerView
+                mode={mode}
+                items={catalog.items}
+                packingLists={catalog.packingLists}
+                hiddenBrandIds={hiddenBrandIds}
+                customBrands={customBrands}
+                onEditItem={(item) => setEditorState({ open: true, item, initialSide: 'front' })}
+                onQuickStatusChange={handleQuickStatusChange}
+                onBatchUpdateItems={handleBatchUpdateItems}
+                onSavePackingLists={handleSavePackingLists}
+                onHidePresetBrand={handleHidePresetBrand}
+                onRestorePresetBrand={handleRestorePresetBrand}
+                onRestoreAllBrands={handleRestoreAllBrands}
+                onDeleteCustomBrand={handleDeleteCustomBrand}
+              />
+            </Suspense>
           )}
           </motion.div>
         </AnimatePresence>
@@ -1158,71 +1219,139 @@ export const App: React.FC = () => {
 
       <AnimatePresence>
         {editorState.open && (
-          <CutoutEditorModal
-            key="cutout-editor"
-            mode={mode}
-            aiSettings={aiSettings}
-            existingItem={editorState.item}
-            customBrands={customBrands}
-            hiddenBrandIds={hiddenBrandIds}
-            knownLocations={knownLocations}
-            initialSide={editorState.initialSide}
-            onClose={() => setEditorState({ open: false, item: null, initialSide: 'front' })}
-            onSave={handleSaveGarment}
-            onDispatchGarmentWash={handleDispatchGarmentWash}
-            onHidePresetBrand={handleHidePresetBrand}
-            onRestorePresetBrand={handleRestorePresetBrand}
-            onRestoreAllBrands={handleRestoreAllBrands}
-            onDeleteCustomBrand={handleDeleteCustomBrand}
-          />
+          <Suspense fallback={null}>
+            <CutoutEditorModal
+              key="cutout-editor"
+              mode={mode}
+              aiSettings={aiSettings}
+              existingItem={editorState.item}
+              customBrands={customBrands}
+              hiddenBrandIds={hiddenBrandIds}
+              knownLocations={knownLocations}
+              initialSide={editorState.initialSide}
+              onClose={() => setEditorState({ open: false, item: null, initialSide: 'front' })}
+              onSave={handleSaveGarment}
+              onDispatchGarmentWash={handleDispatchGarmentWash}
+              onHidePresetBrand={handleHidePresetBrand}
+              onRestorePresetBrand={handleRestorePresetBrand}
+              onRestoreAllBrands={handleRestoreAllBrands}
+              onDeleteCustomBrand={handleDeleteCustomBrand}
+            />
+          </Suspense>
         )}
       </AnimatePresence>
 
       <AnimatePresence>
         {batchOpen && (
-          <BatchImportModal
-            key="batch-import"
-            mode={mode}
-            customBrands={customBrands}
-            hiddenBrandIds={hiddenBrandIds}
-            knownLocations={knownLocations}
-            onClose={() => setBatchOpen(false)}
-            onSaveBatch={handleSaveBatch}
-          />
+          <Suspense fallback={null}>
+            <BatchImportModal
+              key="batch-import"
+              mode={mode}
+              customBrands={customBrands}
+              hiddenBrandIds={hiddenBrandIds}
+              knownLocations={knownLocations}
+              onClose={() => setBatchOpen(false)}
+              onSaveBatch={handleSaveBatch}
+            />
+          </Suspense>
         )}
       </AnimatePresence>
 
       <AnimatePresence>
         {settingsOpen && (
-          <SettingsModal
-            key="settings-modal"
-            mode={mode}
-            catalog={catalog}
-            aiSettings={aiSettings}
-            renderJobs={renderJobs}
-            bridgeConfigured={bridgeConfigured}
-            bridgeOnline={bridgeOnline}
-            bridgeLastSeenAt={bridgeLastSeenAt}
-            onClose={() => setSettingsOpen(false)}
-            onUpdatePreferences={handleUpdatePreferences}
-            onUpdateAiSettings={setAiSettings}
-            onUploadCloudAvatar={handleUploadCloudAvatar}
-            onClearCloudAvatar={handleClearCloudAvatar}
-            onRefreshBridgeStatus={refreshRenderJobs}
-            onImportedCatalog={(next) => {
-              setCatalog(next);
-              showToast('备份已成功导入');
-            }}
-            onSwitchMode={(nextMode) => {
-              setSettingsOpen(false);
-              if (nextMode === 'cloud' && !cloudAuthenticated) {
-                setMode(null);
-              } else {
-                setMode(nextMode);
-              }
-            }}
-            onLogout={handleLogout}
-          />
+          <Suspense fallback={null}>
+            <SettingsModal
+              key="settings-modal"
+              mode={mode}
+              catalog={catalog}
+              aiSettings={aiSettings}
+              renderJobs={renderJobs}
+              bridgeConfigured={bridgeConfigured}
+              bridgeOnline={bridgeOnline}
+              bridgeLastSeenAt={bridgeLastSeenAt}
+              onClose={() => setSettingsOpen(false)}
+              onUpdatePreferences={handleUpdatePreferences}
+              onUpdateAiSettings={setAiSettings}
+              onUploadCloudAvatar={handleUploadCloudAvatar}
+              onClearCloudAvatar={handleClearCloudAvatar}
+              onRefreshBridgeStatus={refreshRenderJobs}
+              onImportedCatalog={(next) => {
+                setCatalog(next);
+                showToast('备份已成功导入');
+              }}
+              onSwitchMode={(nextMode) => {
+                setSettingsOpen(false);
+                if (nextMode === 'cloud' && !cloudAuthenticated) {
+                  setMode(null);
+                } else {
+                  setMode(nextMode);
+                }
+              }}
+              onLogout={handleLogout}
+            />
+          </Suspense>
+        )}
+      </AnimatePresence>
+
+      {/* V2.2 高定 Motion 删除确认弹框（替代浏览器原生 window.confirm） */}
+      <AnimatePresence>
+        {deleteConfirmItem && (
+          <MotionModal
+            size="sm"
+            onClose={() => !deletingItem && setDeleteConfirmItem(null)}
+          >
+            <div className="modal-header">
+              <div>
+                <h3>确认删除这件衣物？</h3>
+                <p className="muted-xs">删除后图片与档案将从云端/本机移除，不可撤销</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={deletingItem}
+                onClick={() => setDeleteConfirmItem(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="wash-modal-preview">
+                <div className="wash-modal-thumb">
+                  <GarmentImage
+                    mode={mode}
+                    imageId={deleteConfirmItem.frontImageId}
+                    alt={deleteConfirmItem.name}
+                  />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{deleteConfirmItem.name}</div>
+                  <div className="muted-xs mt-4">
+                    {deleteConfirmItem.brand} · {deleteConfirmItem.subCategory} · 穿{' '}
+                    {deleteConfirmItem.wearCount} 次
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn"
+                disabled={deletingItem}
+                onClick={() => setDeleteConfirmItem(null)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-solid"
+                disabled={deletingItem}
+                onClick={handleConfirmDeleteGarment}
+              >
+                {deletingItem ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                <span>{deletingItem ? '正在删除…' : '确认删除'}</span>
+              </button>
+            </div>
+          </MotionModal>
         )}
       </AnimatePresence>
 

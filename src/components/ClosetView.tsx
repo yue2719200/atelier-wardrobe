@@ -34,10 +34,20 @@ import type {
   CloudRenderJob,
   GarmentItem,
   GarmentStatus,
+  OutfitRecord,
   SeasonKey,
   StorageMode,
 } from '../types';
-import { CATEGORIES, CATEGORY_MAP, GARMENT_STATUSES, SEASONS, STATUS_MAP } from '../data/taxonomy';
+import {
+  CATEGORIES,
+  CATEGORY_MAP,
+  GARMENT_STATUSES,
+  SEASONS,
+  STATUS_MAP,
+  STYLE_OPTIONS,
+  TEMP_RANGES,
+} from '../data/taxonomy';
+import { getAllSelectedItemIds } from '../lib/layering';
 import { GarmentImage } from './GarmentImage';
 import { BrandLogo } from './BrandLogo';
 import { AnimatedNumber, EASE_EDITORIAL, MotionModal, SpotlightCard } from './MotionPrimitives';
@@ -53,6 +63,7 @@ const QUICK_WASH_TAGS: { label: string; text: string }[] = [
 interface ClosetViewProps {
   mode: StorageMode;
   items: GarmentItem[];
+  outfits: OutfitRecord[];
   renderJobs: CloudRenderJob[];
   onAddNew: () => void;
   onBatchImport: () => void;
@@ -61,6 +72,7 @@ interface ClosetViewProps {
   onTryOn: (item: GarmentItem) => void;
   onReorderItems: (nextItems: GarmentItem[], msg?: string) => Promise<void>;
   onQuickStatusChange: (item: GarmentItem, nextStatus: GarmentStatus) => Promise<void>;
+  onQuickWearItem: (item: GarmentItem) => Promise<void>;
   onDispatchGarmentWash: (
     item: GarmentItem,
     side: 'front' | 'back',
@@ -73,6 +85,7 @@ interface ClosetViewProps {
 export const ClosetView: React.FC<ClosetViewProps> = ({
   mode,
   items,
+  outfits,
   renderJobs,
   onAddNew,
   onBatchImport,
@@ -81,6 +94,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   onTryOn,
   onReorderItems,
   onQuickStatusChange,
+  onQuickWearItem,
   onDispatchGarmentWash,
   onCancelRenderJob,
   onSeedDemo,
@@ -103,6 +117,27 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
+
+  // V2.2 点击衣橱卡片弹出的单品高定档案预览抽屉状态
+  const [previewItemId, setPreviewItemId] = useState<string | null>(null);
+  const [previewSide, setPreviewSide] = useState<'front' | 'back'>('front');
+  const [wearBusy, setWearBusy] = useState(false);
+
+  const previewItem = useMemo(
+    () => (previewItemId ? items.find((i) => i.id === previewItemId) || null : null),
+    [previewItemId, items]
+  );
+
+  const previewRelatedOutfits = useMemo(() => {
+    if (!previewItem) return [];
+    return outfits.filter((o) => getAllSelectedItemIds(o.slots).includes(previewItem.id));
+  }, [previewItem, outfits]);
+
+  const openPreviewModal = (item: GarmentItem) => {
+    if (reorderMode) return;
+    setPreviewItemId(item.id);
+    setPreviewSide(flippedIds[item.id] && item.backImageId ? 'back' : 'front');
+  };
 
   // V1.9.1 衣橱卡片快捷修图/洗棚拍图与自动识图弹窗状态
   const [washTarget, setWashTarget] = useState<{
@@ -827,7 +862,11 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                     setDragOverId(null);
                   }}
                 >
-                <div className="garment-card-visual">
+                <div
+                  className={`garment-card-visual ${!reorderMode ? 'is-clickable' : ''}`}
+                  onClick={() => openPreviewModal(item)}
+                  title={reorderMode ? undefined : '点击预览单品大图与完整档案'}
+                >
                   {/* 正反面双面翻转容器 */}
                   <div className={`flip-card-inner ${isFlipped ? 'is-flipped' : ''}`}>
                     <div className="flip-face flip-front">
@@ -894,9 +933,10 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                     <button
                       type="button"
                       className={`flip-pill ${isFlipped ? 'active' : ''}`}
-                      onClick={() =>
-                        setFlippedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
-                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFlippedIds((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
+                      }}
                       title="翻转查看正反面"
                     >
                       <FlipHorizontal2 size={12} />
@@ -906,7 +946,10 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                     <button
                       type="button"
                       className="flip-pill subtle"
-                      onClick={() => onEdit(item, 'back')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEdit(item, 'back');
+                      }}
                       title="补充背面图，AI 双视角试穿更真实"
                     >
                       +背面
@@ -914,7 +957,10 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                   )}
                 </div>
 
-                <div className="garment-card-body">
+                <div
+                  className={`garment-card-body ${!reorderMode ? 'is-clickable' : ''}`}
+                  onClick={() => openPreviewModal(item)}
+                >
                   <div className="card-title-row">
                     <h4 title={item.name}>{item.name}</h4>
                     <span
@@ -1070,6 +1116,213 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
           </AnimatePresence>
         </motion.div>
       )}
+
+      {/* V2.2 单品高定档案预览抽屉（放大正反图、完整参数与 CPW、一键试穿/修图/+1穿次） */}
+      <AnimatePresence>
+        {previewItem && (
+          <MotionModal size="md" onClose={() => setPreviewItemId(null)}>
+            <div className="modal-header">
+              <div style={{ minWidth: 0 }}>
+                <h3 style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {previewItem.name}
+                </h3>
+                <p className="muted-xs">
+                  {CATEGORY_MAP[previewItem.category].label} · {previewItem.subCategory} ·{' '}
+                  {(STATUS_MAP[previewItem.status] || STATUS_MAP.in_closet).label}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setPreviewItemId(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body garment-preview-body">
+              <div className="garment-preview-stage">
+                <GarmentImage
+                  mode={mode}
+                  imageId={
+                    previewSide === 'back' && previewItem.backImageId
+                      ? previewItem.backImageId
+                      : previewItem.frontImageId
+                  }
+                  alt={previewItem.name}
+                  className="garment-preview-img"
+                />
+                <div className="garment-preview-side-bar">
+                  {previewItem.backImageId ? (
+                    <div className="seg-group">
+                      <button
+                        type="button"
+                        className={`seg-btn ${previewSide === 'front' ? 'active' : ''}`}
+                        onClick={() => setPreviewSide('front')}
+                      >
+                        正面高清图
+                      </button>
+                      <button
+                        type="button"
+                        className={`seg-btn ${previewSide === 'back' ? 'active' : ''}`}
+                        onClick={() => setPreviewSide('back')}
+                      >
+                        背面高清图
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        const target = previewItem;
+                        setPreviewItemId(null);
+                        onEdit(target, 'back');
+                      }}
+                    >
+                      <Plus size={13} /> 补充背面图
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="garment-preview-brand-banner">
+                <div className="garment-preview-brand-left">
+                  <BrandLogo brand={previewItem.brand} size={24} />
+                  <div>
+                    <div className="garment-preview-brand-name">{previewItem.brand}</div>
+                    <div className="muted-xs" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span
+                        className="color-dot"
+                        style={{ backgroundColor: previewItem.colorHex, width: 10, height: 10 }}
+                      />
+                      <span>{previewItem.colorName}</span>
+                      {previewItem.material && <span>· {previewItem.material}</span>}
+                      {previewItem.size && <span>· 尺码 {previewItem.size}</span>}
+                    </div>
+                  </div>
+                </div>
+                <span className="score-pill">穿 {previewItem.wearCount} 次</span>
+              </div>
+
+              <div className="garment-preview-specs">
+                <div className="spec-cell">
+                  <span>收纳位置</span>
+                  <strong>{previewItem.storageLocation || '未设置'}</strong>
+                </div>
+                <div className="spec-cell">
+                  <span>适用季节</span>
+                  <strong>
+                    {previewItem.seasons
+                      .map((s) => SEASONS.find((x) => x.key === s)?.label)
+                      .filter(Boolean)
+                      .join(' / ') || '四季'}
+                  </strong>
+                </div>
+                <div className="spec-cell">
+                  <span>适温区间</span>
+                  <strong>
+                    {previewItem.tempRange
+                      .map((t) => TEMP_RANGES.find((x) => x.key === t)?.label)
+                      .filter(Boolean)
+                      .join(' · ') || '通用'}
+                  </strong>
+                </div>
+                <div className="spec-cell">
+                  <span>件数 / 单价</span>
+                  <strong>
+                    {previewItem.quantity || 1}
+                    {CATEGORY_MAP[previewItem.category].unitLabel}
+                    {previewItem.price && previewItem.price > 0
+                      ? ` · ¥${previewItem.price}（均次 ¥${Math.round(
+                          previewItem.price / Math.max(1, previewItem.wearCount)
+                        )}）`
+                      : ''}
+                  </strong>
+                </div>
+                {previewItem.purchasedAt && (
+                  <div className="spec-cell">
+                    <span>购入日期</span>
+                    <strong>{previewItem.purchasedAt}</strong>
+                  </div>
+                )}
+                <div className="spec-cell">
+                  <span>已收录 Lookbook</span>
+                  <strong>{previewRelatedOutfits.length} 套搭配</strong>
+                </div>
+              </div>
+
+              {previewItem.styles.length > 0 && (
+                <div className="tag-wrap">
+                  {previewItem.styles.map((st) => (
+                    <span key={st} className="tiny-badge">
+                      {STYLE_OPTIONS.find((x) => x.key === st)?.label || st}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {previewItem.note && <p className="diary-note-quote">{previewItem.note}</p>}
+            </div>
+
+            <div className="modal-footer garment-preview-footer">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={wearBusy}
+                onClick={async () => {
+                  setWearBusy(true);
+                  try {
+                    await onQuickWearItem(previewItem);
+                  } finally {
+                    setWearBusy(false);
+                  }
+                }}
+              >
+                {wearBusy ? <Loader2 size={13} className="spin" /> : <CheckCircle2 size={13} />}
+                <span>记穿 +1</span>
+              </button>
+              {mode === 'cloud' && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    const target = previewItem;
+                    const side = previewSide;
+                    setPreviewItemId(null);
+                    openQuickWashModal(target, side);
+                  }}
+                >
+                  <Wand2 size={13} /> 派电脑修图
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const target = previewItem;
+                  setPreviewItemId(null);
+                  onEdit(target, 'front');
+                }}
+              >
+                <Edit3 size={13} /> 编辑详情
+              </button>
+              {!previewItem.isPrivate && previewItem.category !== 'innerwear' && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm btn-shimmer"
+                  onClick={() => {
+                    const target = previewItem;
+                    setPreviewItemId(null);
+                    onTryOn(target);
+                  }}
+                >
+                  <Layers size={13} /> 加入 AI 试穿
+                </button>
+              )}
+            </div>
+          </MotionModal>
+        )}
+      </AnimatePresence>
 
       {/* V1.9.1 衣橱卡片点击魔法棒弹出的修图指令与自动识图弹窗 */}
       <AnimatePresence>

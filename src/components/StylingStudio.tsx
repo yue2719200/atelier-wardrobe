@@ -10,6 +10,7 @@ import {
   Lock,
   Plus,
   Save,
+  Search,
   Sparkles,
   Trash2,
   Unlock,
@@ -151,6 +152,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   const [showUnavailable, setShowUnavailable] = useState(false);
   const [freeStackMode, setFreeStackMode] = useState(true);
   const [showAllUpper, setShowAllUpper] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState('');
   const [shuffling, setShuffling] = useState(false);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [lookName, setLookName] = useState('');
@@ -190,13 +192,18 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
     [items, activeSlotDef, showAllUpper, activeIsUpper]
   );
 
-  const pickerItems = useMemo(
-    () =>
-      items.filter(
-        (i) => matchesActiveSlot(i) && (showUnavailable || i.status === 'in_closet')
-      ),
-    [items, activeSlotDef, showUnavailable, showAllUpper, activeIsUpper]
-  );
+  const pickerItems = useMemo(() => {
+    const q = pickerSearch.trim().toLowerCase();
+    return items.filter((i) => {
+      if (!matchesActiveSlot(i)) return false;
+      if (!showUnavailable && i.status !== 'in_closet') return false;
+      if (q) {
+        const hay = `${i.name} ${i.brand} ${i.subCategory} ${i.colorName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [items, activeSlotDef, showUnavailable, showAllUpper, activeIsUpper, pickerSearch]);
 
   const selectedIds = useMemo(() => getAllSelectedItemIds(slots), [slots]);
 
@@ -615,6 +622,26 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
                 </button>
               )}
             </div>
+          </div>
+
+          <div className="picker-search-bar">
+            <Search size={13} />
+            <input
+              type="text"
+              placeholder="快速搜衣名、品牌或颜色…"
+              value={pickerSearch}
+              onChange={(e) => setPickerSearch(e.target.value)}
+            />
+            {pickerSearch && (
+              <button
+                type="button"
+                className="micro-icon"
+                onClick={() => setPickerSearch('')}
+                title="清空搜索"
+              >
+                <X size={12} />
+              </button>
+            )}
           </div>
 
           {pickerItems.length === 0 ? (
