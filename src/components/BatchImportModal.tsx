@@ -50,7 +50,7 @@ interface BatchImportModalProps {
   hiddenBrandIds: string[];
   knownLocations: string[];
   onClose: () => void;
-  onSaveBatch: (items: GarmentItem[]) => Promise<void>;
+  onSaveBatch: (items: GarmentItem[], opts?: { autoWash?: boolean }) => Promise<void>;
 }
 
 /** 根据文件名关键字做轻智能品类猜测（如“羽绒服.jpg”、“中筒袜.png”） */
@@ -116,6 +116,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
   const [bulkBrand, setBulkBrand] = useState('');
   const [bulkSeason, setBulkSeason] = useState<SeasonKey | ''>('');
   const [bulkLocation, setBulkLocation] = useState('');
+  const [autoWashAfterImport, setAutoWashAfterImport] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -240,7 +241,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
         });
         URL.revokeObjectURL(q.previewUrl);
       }
-      await onSaveBatch(created);
+      await onSaveBatch(created, { autoWash: mode === 'cloud' && autoWashAfterImport });
       onClose();
     } finally {
       setSaving(false);
@@ -464,11 +465,25 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
           )}
         </div>
 
-        <div className="modal-footer">
-          <span className="muted-xs" style={{ marginRight: 'auto' }}>
-            <Images size={13} style={{ display: 'inline', marginRight: 4 }} />
-            已准备 {queue.length} 件衣物（入库后随时可补充背面图）
-          </span>
+        <div className="modal-footer" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ marginRight: 'auto', display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <span className="muted-xs">
+              <Images size={13} style={{ display: 'inline', marginRight: 4 }} />
+              已准备 {queue.length} 件衣物（入库后随时可补充背面图）
+            </span>
+            {mode === 'cloud' && queue.length > 0 && (
+              <label className="wash-meta-check">
+                <input
+                  type="checkbox"
+                  checked={autoWashAfterImport}
+                  onChange={(e) => setAutoWashAfterImport(e.target.checked)}
+                />
+                <span>
+                  入库后自动排队派电脑 <strong>洗棚拍白底图（去吊牌）& 识图填品牌/颜色</strong>
+                </span>
+              </label>
+            )}
+          </div>
           <button type="button" className="btn" onClick={onClose} disabled={saving}>
             取消
           </button>

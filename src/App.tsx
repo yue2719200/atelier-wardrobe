@@ -385,7 +385,10 @@ export const App: React.FC = () => {
     setEditorState({ open: false, item: null, initialSide: 'front' });
   };
 
-  const handleSaveBatch = async (newItems: GarmentItem[]) => {
+  const handleSaveBatch = async (
+    newItems: GarmentItem[],
+    opts?: { autoWash?: boolean }
+  ) => {
     const newBrands = Array.from(
       new Set([
         ...newItems
@@ -409,6 +412,9 @@ export const App: React.FC = () => {
       },
       `已批量收入 ${newItems.length} 件衣物至衣橱`
     );
+    if (opts?.autoWash && mode === 'cloud' && newItems.length > 0) {
+      await handleBatchWashItems(newItems);
+    }
   };
 
   const handleReorderItems = async (
@@ -440,6 +446,61 @@ export const App: React.FC = () => {
       idSet.has(x.id) ? { ...x, ...patch, updatedAt: now } : x
     );
     await persistCatalog({ ...catalog, items: nextItems }, msg);
+  };
+
+  /** V2.3 首页衣橱批量删除（单次 KV 写 + 同步回收全部正反面图片） */
+  const handleBatchDeleteItems = async (itemIds: string[]) => {
+    if (!mode || itemIds.length === 0) return;
+    const idSet = new Set(itemIds);
+    const removed = catalog.items.filter((x) => idSet.has(x.id));
+    if (removed.length === 0) return;
+    const nextItems = catalog.items.filter((x) => !idSet.has(x.id));
+    const cleanSlots: OutfitSlots = { ...slots };
+    const cleanUpper = getUpperLayers(cleanSlots).filter((id) => !idSet.has(id));
+    const updatedSlots = withUpperLayers(cleanSlots, cleanUpper);
+    (['bottom', 'socks', 'shoes', 'scarf_hat', 'bag_acc', 'innerwear'] as const).forEach((k) => {
+      if (updatedSlots[k] && idSet.has(updatedSlots[k]!)) delete updatedSlots[k];
+    });
+    setSlots(updatedSlots);
+    setPlacements((prev) => prev.filter((p) => !idSet.has(p.itemId)));
+    await persistCatalog({ ...catalog, items: nextItems }, `已批量删除 ${removed.length} 件衣物`);
+    for (const it of removed) {
+      deleteGarmentImage(mode, it.frontImageId);
+      if (it.backImageId) deleteGarmentImage(mode, it.backImageId);
+    }
+  };
+
+  /** V2.3 批量排队派电脑 Antigravity 洗棚拍图 + 去吊牌 + 自动识图填品牌/颜色 */
+  const handleBatchWashItems = async (targetItems: GarmentItem[]) => {
+    if (mode !== 'cloud') {
+      showToast('请先切换到 Cloudflare 云同步模式再批量派单洗图');
+      return;
+    }
+    if (targetItems.length === 0) return;
+    let queued = 0;
+    for (const item of targetItems) {
+      try {
+        const res = await enqueueRenderJob({
+          kind: 'garment_wash',
+          garmentId: item.id,
+          garmentName: `${item.name}(正面)`,
+          garmentSide: 'front',
+          sourceImageId: item.frontImageId,
+          customNote: '彻底去除衣服上的纸质吊牌与挂绳，去除衣架、防盗扣及电商水印文字，整理平顺自然',
+          autoFillMeta: true,
+        });
+        prevJobStatusRef.current.set(res.job.id, res.job.status);
+        if (!res.deduplicated) queued++;
+      } catch {
+        // 单件异常不阻断其余排队
+      }
+    }
+    await refreshRenderJobs();
+    showToast(
+      queued > 0
+        ? `已将 ${queued} 件衣物排入电脑修图识图队列，Antigravity 将逐件洗净回传！`
+        : '所选衣物均已在修图队列中，请稍候…'
+    );
   };
 
   const handleSavePackingLists = async (nextLists: PackingList[], msg?: string) => {
@@ -1051,6 +1112,7 @@ export const App: React.FC = () => {
               mode={mode}
               items={catalog.items}
               outfits={catalog.outfits}
+              knownLocations={knownLocations}
               renderJobs={renderJobs}
               onAddNew={() => setEditorState({ open: true, item: null, initialSide: 'front' })}
               onBatchImport={() => setBatchOpen(true)}
@@ -1062,6 +1124,9 @@ export const App: React.FC = () => {
               onReorderItems={handleReorderItems}
               onQuickStatusChange={handleQuickStatusChange}
               onQuickWearItem={handleQuickWearItem}
+              onBatchUpdateItems={handleBatchUpdateItems}
+              onBatchDeleteItems={handleBatchDeleteItems}
+              onBatchWashItems={handleBatchWashItems}
               onDispatchGarmentWash={handleDispatchGarmentWash}
               onCancelRenderJob={handleCancelRenderJob}
               onSeedDemo={handleSeedDemo}
@@ -1088,6 +1153,7 @@ export const App: React.FC = () => {
               onSaveTryOnToCloud={handleSaveTryOnToCloud}
               onUploadCloudAvatar={handleUploadCloudAvatar}
               onClearCloudAvatar={handleClearCloudAvatar}
+              onRefreshBridgeStatus={refreshRenderJobs}
               onMarkWornToday={handleMarkWornToday}
               onOpenSettings={() => setSettingsOpen(true)}
             />
@@ -1115,6 +1181,7 @@ export const App: React.FC = () => {
               onCancelRenderJob={handleCancelRenderJob}
               onUpdateOutfit={handleUpdateOutfit}
               onDeleteOutfit={handleDeleteOutfit}
+              onMarkWornToday={handleMarkWornToday}
               onSaveWearLog={handleSaveWearLog}
               onDeleteWearLog={handleDeleteWearLog}
               onOpenSettings={() => setSettingsOpen(true)}

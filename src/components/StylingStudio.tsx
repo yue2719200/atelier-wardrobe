@@ -70,6 +70,7 @@ interface StylingStudioProps {
   onSaveTryOnToCloud: (blob: Blob, slots: OutfitSlots, caption?: string) => Promise<void>;
   onUploadCloudAvatar: (blob: Blob) => Promise<void>;
   onClearCloudAvatar: () => Promise<void>;
+  onRefreshBridgeStatus: () => Promise<void>;
   onMarkWornToday: (itemIds: string[], currentSlots: OutfitSlots) => Promise<void>;
   onOpenSettings: () => void;
 }
@@ -141,6 +142,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
   onSaveTryOnToCloud,
   onUploadCloudAvatar,
   onClearCloudAvatar,
+  onRefreshBridgeStatus,
   onMarkWornToday,
   onOpenSettings,
 }) => {
@@ -413,6 +415,7 @@ export const StylingStudio: React.FC<StylingStudioProps> = ({
             onSaveTryOnToCloud={onSaveTryOnToCloud}
             onUploadCloudAvatar={onUploadCloudAvatar}
             onClearCloudAvatar={onClearCloudAvatar}
+            onRefreshBridgeStatus={onRefreshBridgeStatus}
             onOpenSettings={onOpenSettings}
           />
         )}

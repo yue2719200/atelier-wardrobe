@@ -271,21 +271,36 @@ async function scanLocalResults(cfg) {
 }
 
 async function pollOnce(cfg, { dryRun = false } = {}) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
   let res;
-  try {
-    res = await fetch(`${cfg.apiBase}/api/bridge/poll`, {
-      method: 'GET',
-      headers: {
-        'X-Bridge-Token': cfg.bridgeToken,
-        'X-Bridge-Host': os.hostname(),
-        ...(dryRun ? { 'X-Bridge-DryRun': '1' } : {}),
-      },
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timer);
+  let lastErr = null;
+  // 单次轮询内部先静默快速重试 1 次 + Connection: close，规避国内直连/代理偶发 10s 建连抖动与半开死连接
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 16000);
+    try {
+      res = await fetch(`${cfg.apiBase}/api/bridge/poll`, {
+        method: 'GET',
+        headers: {
+          'X-Bridge-Token': cfg.bridgeToken,
+          'X-Bridge-Host': os.hostname(),
+          Connection: 'close',
+          ...(dryRun ? { 'X-Bridge-DryRun': '1' } : {}),
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      lastErr = null;
+      break;
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+    }
+  }
+  if (lastErr || !res) {
+    throw lastErr || new Error('poll failed');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -381,17 +396,18 @@ async function main() {
   const tickPoll = async () => {
     try {
       await pollOnce(cfg);
-      if (consecutivePollFails > 0) {
+      if (consecutivePollFails >= 2) {
         log('INFO', `网络连接已恢复（此前连续异常 ${consecutivePollFails} 次），切回每 ${cfg.pollIntervalSec}s 正常轮询`);
-        consecutivePollFails = 0;
       }
+      consecutivePollFails = 0;
     } catch (err) {
       consecutivePollFails += 1;
-      if (consecutivePollFails === 1 || consecutivePollFails % 5 === 0) {
-        const nextWaitSec = consecutivePollFails === 1 ? 30 : 60;
+      // 仅当连续失败 >= 2 次才输出告警日志，彻底过滤偶发网络抖动刷屏
+      if (consecutivePollFails === 2 || (consecutivePollFails > 2 && consecutivePollFails % 5 === 0)) {
+        const nextWaitSec = 60;
         log(
           'WARN',
-          `轮询异常（第 ${consecutivePollFails} 次，将在 ${nextWaitSec}s 后退避重试）: ${formatNetErr(err)}`
+          `轮询异常（连续第 ${consecutivePollFails} 次，将在 ${nextWaitSec}s 后退避重试）: ${formatNetErr(err)}`
         );
       }
     } finally {

@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Clock,
   Download,
@@ -7,6 +7,7 @@ import {
   Laptop,
   Loader2,
   Maximize2,
+  RefreshCw,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -30,6 +31,7 @@ import type {
 import { resolveImageUrl } from '../lib/storage';
 import { computeSlotsSignature, getUpperLayers } from '../lib/layering';
 import { GarmentImage } from './GarmentImage';
+import { SPRING_SNAPPY } from './MotionPrimitives';
 
 interface AiTryOnStageProps {
   mode: StorageMode;
@@ -52,6 +54,7 @@ interface AiTryOnStageProps {
   onSaveTryOnToCloud: (blob: Blob, slots: OutfitSlots, caption?: string) => Promise<void>;
   onUploadCloudAvatar: (blob: Blob) => Promise<void>;
   onClearCloudAvatar: () => Promise<void>;
+  onRefreshBridgeStatus: () => Promise<void>;
   onOpenSettings: () => void;
 }
 
@@ -123,6 +126,7 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
   onSaveTryOnToCloud,
   onUploadCloudAvatar,
   onClearCloudAvatar,
+  onRefreshBridgeStatus,
   onOpenSettings,
 }) => {
   const [viewMode, setViewMode] = useState<TryOnViewMode>('front');
@@ -132,6 +136,7 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
   const [dispatching, setDispatching] = useState(false);
   const [savingCloud, setSavingCloud] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [refreshingBridge, setRefreshingBridge] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
@@ -342,6 +347,24 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
               title="清除云端本人参考照"
             >
               <X size={13} />
+            </button>
+          )}
+          {mode === 'cloud' && (
+            <button
+              type="button"
+              className="icon-btn-sm"
+              disabled={refreshingBridge}
+              onClick={async () => {
+                setRefreshingBridge(true);
+                try {
+                  await onRefreshBridgeStatus();
+                } finally {
+                  setRefreshingBridge(false);
+                }
+              }}
+              title="刷新电脑 Antigravity 在线状态与队列"
+            >
+              <RefreshCw size={13} className={refreshingBridge ? 'spin' : ''} />
             </button>
           )}
           <button
@@ -592,23 +615,36 @@ export const AiTryOnStage: React.FC<AiTryOnStageProps> = ({
         {errorMsg && <div className="alert-error">{errorMsg}</div>}
       </div>
 
-      {/* 全屏高清预览灯箱 */}
-      {lightboxUrl && (
-        <div className="ai-lightbox" onClick={() => setLightboxUrl(null)}>
-          <button
-            type="button"
-            className="icon-btn ai-lightbox-close"
+      {/* Motion 缩放高清预览灯箱 */}
+      <AnimatePresence>
+        {lightboxUrl && (
+          <motion.div
+            className="ai-lightbox"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
             onClick={() => setLightboxUrl(null)}
           >
-            <X size={20} />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="全屏高清试穿预览"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
+            <button
+              type="button"
+              className="icon-btn ai-lightbox-close"
+              onClick={() => setLightboxUrl(null)}
+            >
+              <X size={20} />
+            </button>
+            <motion.img
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.94, opacity: 0 }}
+              transition={SPRING_SNAPPY}
+              src={lightboxUrl}
+              alt="全屏高清试穿预览"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

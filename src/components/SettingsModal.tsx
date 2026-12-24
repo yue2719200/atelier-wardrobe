@@ -106,6 +106,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [confirmResetToken, setConfirmResetToken] = useState(false);
   const [tokenBusy, setTokenBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [oldPass, setOldPass] = useState('');
@@ -162,13 +163,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleCreateBridgeToken = async () => {
-    if (
-      bridgeConfigured &&
-      !window.confirm('重新生成桥接令牌后，原有电脑端旧令牌将立即失效，确认生成新令牌吗？')
-    ) {
+  const handleCreateBridgeToken = async (confirmed = false) => {
+    if (bridgeConfigured && !confirmed) {
+      setConfirmResetToken(true);
       return;
     }
+    setConfirmResetToken(false);
     setTokenBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -436,15 +436,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
             {mode === 'cloud' && (
               <>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={tokenBusy}
-                  onClick={handleCreateBridgeToken}
-                >
-                  {tokenBusy ? <Loader2 size={13} className="spin" /> : <KeyRound size={13} />}
-                  {bridgeConfigured ? '重置本机桥接令牌' : '生成本机桥接令牌'}
-                </button>
+                {confirmResetToken ? (
+                  <div className="inline-confirm-group">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger-solid"
+                      disabled={tokenBusy}
+                      onClick={() => handleCreateBridgeToken(true)}
+                    >
+                      {tokenBusy ? <Loader2 size={13} className="spin" /> : <KeyRound size={13} />}
+                      确认重置（旧令牌失效）
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={tokenBusy}
+                      onClick={() => setConfirmResetToken(false)}
+                    >
+                      取消
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={tokenBusy}
+                    onClick={() => handleCreateBridgeToken(false)}
+                  >
+                    {tokenBusy ? <Loader2 size={13} className="spin" /> : <KeyRound size={13} />}
+                    {bridgeConfigured ? '重置本机桥接令牌' : '生成本机桥接令牌'}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-sm"

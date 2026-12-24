@@ -4,7 +4,10 @@ import {
   Bookmark,
   CalendarDays,
   Check,
+  CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CloudSun,
   Download,
   Edit3,
@@ -12,6 +15,7 @@ import {
   EyeOff,
   Laptop,
   Layers,
+  LayoutGrid,
   Loader2,
   MapPin,
   Maximize2,
@@ -119,6 +123,7 @@ interface SuggestionsViewProps {
   onCancelRenderJob: (jobId: string) => Promise<void>;
   onUpdateOutfit: (record: OutfitRecord) => Promise<void>;
   onDeleteOutfit: (id: string) => void;
+  onMarkWornToday: (itemIds: string[], currentSlots: OutfitSlots) => Promise<void>;
   onSaveWearLog: (entry: WearLogEntry) => Promise<void>;
   onDeleteWearLog: (id: string) => void;
   onOpenSettings: () => void;
@@ -140,6 +145,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   onCancelRenderJob,
   onUpdateOutfit,
   onDeleteOutfit,
+  onMarkWornToday,
   onSaveWearLog,
   onDeleteWearLog,
   onOpenSettings,
@@ -176,6 +182,14 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   const [lightboxImgUrl, setLightboxImgUrl] = useState<string | null>(null);
   const [dispatchingOutfitId, setDispatchingOutfitId] = useState<string | null>(null);
   const [dispatchingSugId, setDispatchingSugId] = useState<string | null>(null);
+  const [markingOutfitId, setMarkingOutfitId] = useState<string | null>(null);
+
+  // V2.3 穿衣日记卡片流 / 月历视图切换状态
+  const [diaryViewMode, setDiaryViewMode] = useState<'cards' | 'calendar'>('cards');
+  const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number }>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
 
   // V2.1 穿衣日记编辑 / 补记弹窗状态
   const [editingLog, setEditingLog] = useState<{
@@ -398,18 +412,70 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
     });
   };
 
-  const openNewWearLog = () => {
+  const openNewWearLog = (presetDate?: string) => {
     setLogPickerSearch('');
-    const today = new Date().toISOString().slice(0, 10);
+    const targetDate = presetDate || new Date().toISOString().slice(0, 10);
     setEditingLog({
       isNew: true,
       id: `wear_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`,
-      date: today,
-      weatherSummary: weather ? `${weather.city} ${weather.temp}°C ${weather.weatherLabel}` : '',
+      date: targetDate,
+      weatherSummary:
+        !presetDate && weather ? `${weather.city} ${weather.temp}°C ${weather.weatherLabel}` : '',
       note: '',
       itemIds: [],
       createdAt: new Date().toISOString(),
     });
+  };
+
+  /** V2.3 月历数据：按 YYYY-MM-DD 映射当天最新穿衣日记 + 构造当月网格 */
+  const wearLogByDate = useMemo(() => {
+    const map = new Map<string, WearLogEntry>();
+    for (const log of wearLogs) {
+      if (!map.has(log.date)) map.set(log.date, log);
+    }
+    return map;
+  }, [wearLogs]);
+
+  const calendarCells = useMemo(() => {
+    const { year, month } = calendarMonth;
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells: Array<{ dateStr: string; day: number } | null> = [];
+    for (let i = 0; i < firstDay; i++) cells.push(null);
+    const ym = `${year}-${String(month + 1).padStart(2, '0')}`;
+    for (let d = 1; d <= daysInMonth; d++) {
+      cells.push({ dateStr: `${ym}-${String(d).padStart(2, '0')}`, day: d });
+    }
+    return cells;
+  }, [calendarMonth]);
+
+  const calendarMonthLoggedCount = useMemo(() => {
+    const ym = `${calendarMonth.year}-${String(calendarMonth.month + 1).padStart(2, '0')}-`;
+    let cnt = 0;
+    for (const k of wearLogByDate.keys()) {
+      if (k.startsWith(ym)) cnt++;
+    }
+    return cnt;
+  }, [calendarMonth, wearLogByDate]);
+
+  const shiftCalendarMonth = (delta: number) => {
+    setCalendarMonth((prev) => {
+      const d = new Date(prev.year, prev.month + delta, 1);
+      return { year: d.getFullYear(), month: d.getMonth() };
+    });
+  };
+
+  const todayDateStr = new Date().toISOString().slice(0, 10);
+
+  const handleMarkLookbookWornToday = async (outfit: OutfitRecord) => {
+    const ids = getAllSelectedItemIds(outfit.slots).filter((id) => itemsById.has(id));
+    if (ids.length === 0) return;
+    setMarkingOutfitId(outfit.id);
+    try {
+      await onMarkWornToday(ids, outfit.slots);
+    } finally {
+      setMarkingOutfitId(null);
+    }
   };
 
   const handleToggleLogItem = (itemId: string) => {
@@ -1009,10 +1075,28 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
               </div>
             </div>
             <div className="section-head-right" onClick={(e) => e.stopPropagation()}>
+              <div className="seg-group">
+                <button
+                  type="button"
+                  className={`seg-btn ${diaryViewMode === 'cards' ? 'active' : ''}`}
+                  onClick={() => setDiaryViewMode('cards')}
+                  title="卡片时间轴视图"
+                >
+                  <LayoutGrid size={12} /> <span className="hide-xs">卡片</span>
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${diaryViewMode === 'calendar' ? 'active' : ''}`}
+                  onClick={() => setDiaryViewMode('calendar')}
+                  title="按月查看每日穿搭日历"
+                >
+                  <CalendarDays size={12} /> <span className="hide-xs">月历</span>
+                </button>
+              </div>
               <button
                 type="button"
                 className="btn btn-sm btn-accent"
-                onClick={openNewWearLog}
+                onClick={() => openNewWearLog()}
                 title="手动补记今天或前几天的穿搭日记"
               >
                 <Plus size={13} /> 补记日记
@@ -1041,7 +1125,100 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                 style={{ overflow: 'hidden' }}
               >
                 <div className="section-collapse-body">
-                  {wearLogs.length === 0 ? (
+                  {diaryViewMode === 'calendar' ? (
+                    <div className="diary-calendar-shell">
+                      <div className="diary-cal-bar">
+                        <div className="diary-cal-nav">
+                          <button
+                            type="button"
+                            className="icon-btn-sm"
+                            onClick={() => shiftCalendarMonth(-1)}
+                            title="上个月"
+                          >
+                            <ChevronLeft size={15} />
+                          </button>
+                          <strong>
+                            {calendarMonth.year} 年 {calendarMonth.month + 1} 月
+                          </strong>
+                          <button
+                            type="button"
+                            className="icon-btn-sm"
+                            onClick={() => shiftCalendarMonth(1)}
+                            title="下个月"
+                          >
+                            <ChevronRight size={15} />
+                          </button>
+                        </div>
+                        <div className="diary-cal-meta">
+                          <span className="tiny-badge">本月已记 {calendarMonthLoggedCount} 天</span>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              const now = new Date();
+                              setCalendarMonth({ year: now.getFullYear(), month: now.getMonth() });
+                            }}
+                          >
+                            回到本月
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="diary-cal-weekdays">
+                        {WEEKDAY_CN.map((w) => (
+                          <span key={w}>{w.replace('周', '')}</span>
+                        ))}
+                      </div>
+
+                      <div className="diary-cal-grid">
+                        {calendarCells.map((cell, i) => {
+                          if (!cell) {
+                            return <div key={`empty-${i}`} className="diary-cal-cell is-pad" />;
+                          }
+                          const log = wearLogByDate.get(cell.dateStr);
+                          const firstItem = log
+                            ? log.itemIds
+                                .map((id) => itemsById.get(id))
+                                .find((x): x is GarmentItem => Boolean(x))
+                            : undefined;
+                          const isToday = cell.dateStr === todayDateStr;
+                          return (
+                            <button
+                              key={cell.dateStr}
+                              type="button"
+                              className={`diary-cal-cell ${log ? 'has-log' : ''} ${
+                                isToday ? 'is-today' : ''
+                              }`}
+                              onClick={() =>
+                                log ? openEditWearLog(log) : openNewWearLog(cell.dateStr)
+                              }
+                              title={
+                                log
+                                  ? `${cell.dateStr}：已记 ${log.itemIds.length} 件，点击编辑`
+                                  : `${cell.dateStr}：点击补记这天穿搭`
+                              }
+                            >
+                              <span className="diary-cal-day">{cell.day}</span>
+                              {log && firstItem ? (
+                                <div className="diary-cal-thumb">
+                                  <GarmentImage
+                                    mode={mode}
+                                    imageId={firstItem.frontImageId}
+                                    alt={firstItem.name}
+                                  />
+                                  {log.itemIds.length > 1 && (
+                                    <em>+{log.itemIds.length - 1}</em>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="diary-cal-add-hint">+</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : wearLogs.length === 0 ? (
                     <div className="empty-card">
                       <p>在「AI 试穿穿搭」点「记今日穿着」或直接点右上角「+ 补记日记」，按日期沉淀你的穿衣档案。</p>
                     </div>
@@ -1318,6 +1495,20 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                                   onClick={() => onApplySlotsToStudio(outfit.slots, outfit)}
                                 >
                                   <Layers size={14} /> 载入试穿
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm"
+                                  disabled={markingOutfitId === outfit.id || slotItems.length === 0}
+                                  onClick={() => handleMarkLookbookWornToday(outfit)}
+                                  title="直接记入今天的穿衣日记，并为整套单品穿着次数 +1"
+                                >
+                                  {markingOutfitId === outfit.id ? (
+                                    <Loader2 size={13} className="spin" />
+                                  ) : (
+                                    <CheckCircle2 size={13} />
+                                  )}
+                                  <span>今日穿这套</span>
                                 </button>
                                 {mode === 'cloud' &&
                                   (activeJob ? (

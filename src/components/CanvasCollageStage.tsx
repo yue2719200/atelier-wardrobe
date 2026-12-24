@@ -2,9 +2,11 @@ import React, { useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Download,
   FlipHorizontal2,
   Grid,
   LayoutGrid,
+  Loader2,
   Minus,
   Plus,
   RotateCcw,
@@ -12,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { CanvasPlacement, GarmentItem, StorageMode } from '../types';
+import { resolveImageUrl } from '../lib/storage';
 import { GarmentImage } from './GarmentImage';
 
 interface CanvasCollageStageProps {
@@ -33,6 +36,7 @@ export const CanvasCollageStage: React.FC<CanvasCollageStageProps> = ({
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(placements[0]?.itemId ?? null);
   const [backdrop, setBackdrop] = useState<BackdropStyle>('grid');
+  const [exporting, setExporting] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<{
     itemId: string;
@@ -91,6 +95,139 @@ export const CanvasCollageStage: React.FC<CanvasCollageStageProps> = ({
     setSelectedId(null);
   };
 
+  /** V2.3 原生 Canvas 2D 一键导出 1080×1350（4:5 杂志比例）高清穿搭拼贴图 PNG */
+  const handleExportCollagePng = async () => {
+    if (placements.length === 0 || exporting) return;
+    setExporting(true);
+    try {
+      const W = 1080;
+      const H = 1350;
+      const BOARD_H = 1170;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // 1. 绘制选定底纸风格
+      if (backdrop === 'studio') {
+        const g = ctx.createRadialGradient(W * 0.5, BOARD_H * 0.38, 60, W * 0.5, BOARD_H * 0.5, W * 0.78);
+        g.addColorStop(0, '#F0EDE7');
+        g.addColorStop(1, '#DED8CD');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        ctx.fillStyle = backdrop === 'ivory' ? '#FAF8F3' : '#F7F4ED';
+        ctx.fillRect(0, 0, W, H);
+        if (backdrop === 'grid') {
+          ctx.strokeStyle = 'rgba(130, 118, 102, 0.12)';
+          ctx.lineWidth = 1;
+          for (let x = 0; x <= W; x += 40) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, BOARD_H);
+            ctx.stroke();
+          }
+          for (let y = 0; y <= BOARD_H; y += 40) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(W, y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 2. 按 zIndex 从底到顶绘制每件衣物
+      const sorted = [...placements].sort((a, b) => a.zIndex - b.zIndex);
+      const loadHtmlImage = (src: string) =>
+        new Promise<HTMLImageElement>((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = src;
+        });
+
+      const baseBox = 360;
+      const labels: string[] = [];
+      for (const p of sorted) {
+        const item = itemsById.get(p.itemId);
+        if (!item) continue;
+        labels.push(
+          item.brand && item.brand !== '未填品牌'
+            ? `${item.brand.split(' ')[0]} · ${item.subCategory}`
+            : item.subCategory
+        );
+        const imgId = p.side === 'back' && item.backImageId ? item.backImageId : item.frontImageId;
+        const url = await resolveImageUrl(mode, imgId);
+        if (!url) continue;
+        try {
+          const img = await loadHtmlImage(url);
+          const ratio = Math.min(
+            baseBox / Math.max(1, img.naturalWidth),
+            baseBox / Math.max(1, img.naturalHeight)
+          );
+          const drawW = img.naturalWidth * ratio * p.scale;
+          const drawH = img.naturalHeight * ratio * p.scale;
+          const cx = (p.x / 100) * W;
+          const cy = (p.y / 100) * BOARD_H;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate((p.rotation * Math.PI) / 180);
+          ctx.shadowColor = 'rgba(20, 18, 15, 0.16)';
+          ctx.shadowBlur = 24;
+          ctx.shadowOffsetY = 12;
+          ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+          ctx.restore();
+        } catch {
+          // 跳过单张加载失败
+        }
+      }
+
+      // 3. 底部极简杂志铭牌栏
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, BOARD_H, W, H - BOARD_H);
+      ctx.strokeStyle = 'rgba(28, 26, 24, 0.08)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, BOARD_H);
+      ctx.lineTo(W, BOARD_H);
+      ctx.stroke();
+
+      ctx.fillStyle = '#181715';
+      ctx.font = '700 28px Georgia, "Songti SC", serif';
+      ctx.fillText('ATELIER', 48, BOARD_H + 66);
+
+      ctx.fillStyle = '#8C7A62';
+      ctx.font = '600 18px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText('LOOKBOOK COLLAGE', 184, BOARD_H + 64);
+
+      const dateText = new Date().toISOString().slice(0, 10);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#7A746C';
+      ctx.font = '600 19px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(`${dateText} · ${labels.length} PIECES`, W - 48, BOARD_H + 64);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#4B4640';
+      ctx.font = '500 20px "Segoe UI", system-ui, sans-serif';
+      const summaryLine = labels.join('  /  ');
+      ctx.fillText(
+        summaryLine.length > 56 ? `${summaryLine.slice(0, 55)}…` : summaryLine,
+        48,
+        BOARD_H + 122
+      );
+
+      const dataUrl = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `atelier-collage-${dateText}.png`;
+      a.click();
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="collage-shell">
       <div className="stage-hud-top">
@@ -117,9 +254,21 @@ export const CanvasCollageStage: React.FC<CanvasCollageStageProps> = ({
             棚拍灰
           </button>
         </div>
-        <button type="button" className="hud-btn" onClick={onResetLayout}>
-          <LayoutGrid size={13} /> 自动排版
-        </button>
+        <div className="hud-btn-group">
+          <button type="button" className="hud-btn" onClick={onResetLayout}>
+            <LayoutGrid size={13} /> 自动排版
+          </button>
+          <button
+            type="button"
+            className="hud-btn active"
+            disabled={placements.length === 0 || exporting}
+            onClick={handleExportCollagePng}
+            title="导出 1080×1350 高清穿搭拼贴 PNG"
+          >
+            {exporting ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
+            <span>{exporting ? '导出中…' : '导出拼贴图'}</span>
+          </button>
+        </div>
       </div>
 
       <div

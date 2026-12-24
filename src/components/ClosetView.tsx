@@ -8,6 +8,7 @@ import {
   ArrowUpToLine,
   Check,
   CheckCircle2,
+  CheckSquare,
   Edit3,
   Eye,
   EyeOff,
@@ -44,6 +45,7 @@ import {
   GARMENT_STATUSES,
   SEASONS,
   STATUS_MAP,
+  STORAGE_LOCATIONS,
   STYLE_OPTIONS,
   TEMP_RANGES,
 } from '../data/taxonomy';
@@ -64,6 +66,7 @@ interface ClosetViewProps {
   mode: StorageMode;
   items: GarmentItem[];
   outfits: OutfitRecord[];
+  knownLocations: string[];
   renderJobs: CloudRenderJob[];
   onAddNew: () => void;
   onBatchImport: () => void;
@@ -73,6 +76,13 @@ interface ClosetViewProps {
   onReorderItems: (nextItems: GarmentItem[], msg?: string) => Promise<void>;
   onQuickStatusChange: (item: GarmentItem, nextStatus: GarmentStatus) => Promise<void>;
   onQuickWearItem: (item: GarmentItem) => Promise<void>;
+  onBatchUpdateItems: (
+    itemIds: string[],
+    patch: Partial<Pick<GarmentItem, 'status' | 'storageLocation'>>,
+    msg: string
+  ) => Promise<void>;
+  onBatchDeleteItems: (itemIds: string[]) => Promise<void>;
+  onBatchWashItems: (targetItems: GarmentItem[]) => Promise<void>;
   onDispatchGarmentWash: (
     item: GarmentItem,
     side: 'front' | 'back',
@@ -86,6 +96,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   mode,
   items,
   outfits,
+  knownLocations,
   renderJobs,
   onAddNew,
   onBatchImport,
@@ -95,6 +106,9 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   onReorderItems,
   onQuickStatusChange,
   onQuickWearItem,
+  onBatchUpdateItems,
+  onBatchDeleteItems,
+  onBatchWashItems,
   onDispatchGarmentWash,
   onCancelRenderJob,
   onSeedDemo,
@@ -118,6 +132,41 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
 
+  // V2.3 首页衣橱批量多选管理状态（改状态/改位置/批量派电脑修图识图/批量删除）
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [confirmBatchDel, setConfirmBatchDel] = useState(false);
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const mergedLocations = useMemo(
+    () => Array.from(new Set([...knownLocations, ...STORAGE_LOCATIONS])),
+    [knownLocations]
+  );
+
+  const toggleSelectMode = () => {
+    if (selectMode) {
+      setSelectMode(false);
+      setSelectedIds([]);
+      setConfirmBatchDel(false);
+    } else {
+      if (reorderMode) {
+        setDraftItems(null);
+        setReorderMode(false);
+      }
+      setSelectMode(true);
+      setSelectedIds([]);
+      setConfirmBatchDel(false);
+    }
+  };
+
+  const toggleSelectItem = (id: string) => {
+    setConfirmBatchDel(false);
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
   // V2.2 点击衣橱卡片弹出的单品高定档案预览抽屉状态
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
   const [previewSide, setPreviewSide] = useState<'front' | 'back'>('front');
@@ -135,6 +184,10 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
 
   const openPreviewModal = (item: GarmentItem) => {
     if (reorderMode) return;
+    if (selectMode) {
+      toggleSelectItem(item.id);
+      return;
+    }
     setPreviewItemId(item.id);
     setPreviewSide(flippedIds[item.id] && item.backImageId ? 'back' : 'front');
   };
@@ -308,6 +361,11 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
   ]);
 
   const enterReorderMode = () => {
+    if (selectMode) {
+      setSelectMode(false);
+      setSelectedIds([]);
+      setConfirmBatchDel(false);
+    }
     setDraftItems([...items]);
     setDraggedId(null);
     setDragOverId(null);
@@ -477,6 +535,18 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                 <ArrowUpDown size={13} />
               )}
               <span>{reorderMode ? '保存排序' : '排序'}</span>
+            </button>
+          )}
+
+          {items.length > 0 && (
+            <button
+              type="button"
+              className={`btn btn-sm ${selectMode ? 'btn-primary' : ''}`}
+              onClick={toggleSelectMode}
+              title={selectMode ? '退出批量管理' : '批量多选改状态、换位置、派电脑修图识图或删除'}
+            >
+              <CheckSquare size={13} />
+              <span>{selectMode ? `完成 (${selectedIds.length})` : '多选'}</span>
             </button>
           )}
 
@@ -685,6 +755,157 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
         )}
       </div>
 
+      {selectMode && items.length > 0 && (
+        <div className="reorder-banner batch-manage-banner">
+          <div className="reorder-banner-top">
+            <div className="reorder-banner-hint">
+              <CheckSquare size={15} />
+              <span>
+                <strong>批量管理</strong> · 已选 <strong>{selectedIds.length}</strong> 件
+                （点击下方衣物卡片勾选或取消）
+              </span>
+            </div>
+            <div className="reorder-banner-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const visIds = filteredItems.map((x) => x.id);
+                  const allChecked = visIds.length > 0 && visIds.every((id) => selectedIdSet.has(id));
+                  setSelectedIds(allChecked ? [] : visIds);
+                  setConfirmBatchDel(false);
+                }}
+              >
+                {filteredItems.length > 0 && filteredItems.every((x) => selectedIdSet.has(x.id))
+                  ? '取消全选'
+                  : `全选当前 (${filteredItems.length})`}
+              </button>
+              <button type="button" className="btn btn-sm" onClick={toggleSelectMode}>
+                退出多选
+              </button>
+            </div>
+          </div>
+
+          <div className="batch-manage-actions">
+            <select
+              className="select-sm"
+              disabled={batchBusy || selectedIds.length === 0}
+              value=""
+              onChange={async (e) => {
+                const nextStatus = e.target.value as GarmentStatus;
+                if (!nextStatus) return;
+                setBatchBusy(true);
+                try {
+                  await onBatchUpdateItems(
+                    selectedIds,
+                    { status: nextStatus },
+                    `已将 ${selectedIds.length} 件衣物批量更新为「${STATUS_MAP[nextStatus].label}」`
+                  );
+                } finally {
+                  setBatchBusy(false);
+                }
+              }}
+            >
+              <option value="">批量改状态…</option>
+              {GARMENT_STATUSES.map((st) => (
+                <option key={st.key} value={st.key}>
+                  全部改为：{st.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="select-sm"
+              disabled={batchBusy || selectedIds.length === 0}
+              value=""
+              onChange={async (e) => {
+                const nextLoc = e.target.value;
+                if (!nextLoc) return;
+                setBatchBusy(true);
+                try {
+                  await onBatchUpdateItems(
+                    selectedIds,
+                    { storageLocation: nextLoc },
+                    `已将 ${selectedIds.length} 件衣物批量移至「${nextLoc}」`
+                  );
+                } finally {
+                  setBatchBusy(false);
+                }
+              }}
+            >
+              <option value="">批量改收纳位置…</option>
+              {mergedLocations.map((loc) => (
+                <option key={loc} value={loc}>
+                  移至：{loc}
+                </option>
+              ))}
+            </select>
+
+            {mode === 'cloud' && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={batchBusy || selectedIds.length === 0}
+                onClick={async () => {
+                  const targets = items.filter((it) => selectedIdSet.has(it.id));
+                  if (targets.length === 0) return;
+                  setBatchBusy(true);
+                  try {
+                    await onBatchWashItems(targets);
+                    setSelectedIds([]);
+                  } finally {
+                    setBatchBusy(false);
+                  }
+                }}
+              >
+                {batchBusy ? <Loader2 size={13} className="spin" /> : <Wand2 size={13} />}
+                <span>批量派电脑修图识图 ({selectedIds.length})</span>
+              </button>
+            )}
+
+            {confirmBatchDel ? (
+              <div className="inline-confirm-group">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger-solid"
+                  disabled={batchBusy || selectedIds.length === 0}
+                  onClick={async () => {
+                    setBatchBusy(true);
+                    try {
+                      await onBatchDeleteItems(selectedIds);
+                      setSelectedIds([]);
+                      setConfirmBatchDel(false);
+                    } finally {
+                      setBatchBusy(false);
+                    }
+                  }}
+                >
+                  {batchBusy ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
+                  <span>确认删这 {selectedIds.length} 件</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={batchBusy}
+                  onClick={() => setConfirmBatchDel(false)}
+                >
+                  取消
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger-ghost"
+                disabled={batchBusy || selectedIds.length === 0}
+                onClick={() => setConfirmBatchDel(true)}
+              >
+                <Trash2 size={13} /> 批量删除
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {reorderMode && items.length > 1 && (
         <div className="reorder-banner">
           <div className="reorder-banner-top">
@@ -811,6 +1032,7 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
 
             const isDragging = reorderMode && draggedId === item.id;
             const isDragOver = reorderMode && dragOverId === item.id && draggedId !== item.id;
+            const isBatchSelected = selectMode && selectedIdSet.has(item.id);
 
             return (
               <motion.article
@@ -825,7 +1047,9 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                 }}
                 className={`garment-card ${!isInCloset ? 'card-not-ready' : ''} ${
                   reorderMode ? 'is-reordering' : ''
-                } ${isDragging ? 'is-dragging' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
+                } ${isDragging ? 'is-dragging' : ''} ${isDragOver ? 'is-drag-over' : ''} ${
+                  selectMode ? 'is-selectable' : ''
+                } ${isBatchSelected ? 'is-batch-selected' : ''}`}
               >
                 <div
                   className="garment-card-drag-shell"
@@ -922,7 +1146,14 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                     </span>
                   ) : null}
 
-                  {reorderMode ? (
+                  {selectMode ? (
+                    <span
+                      className={`batch-check-pill ${isBatchSelected ? 'checked' : ''}`}
+                      aria-hidden="true"
+                    >
+                      {isBatchSelected && <Check size={12} />}
+                    </span>
+                  ) : reorderMode ? (
                     <span className="reorder-rank-pill" title="按住拖拽调整顺序">
                       <GripVertical size={11} />
                       <span>#{idx + 1}</span>
@@ -998,7 +1229,18 @@ export const ClosetView: React.FC<ClosetViewProps> = ({
                   </div>
                 </div>
 
-                {reorderMode ? (
+                {selectMode ? (
+                  <div className="batch-select-foot">
+                    <button
+                      type="button"
+                      className={`batch-select-toggle-btn ${isBatchSelected ? 'checked' : ''}`}
+                      onClick={() => toggleSelectItem(item.id)}
+                    >
+                      {isBatchSelected ? <Check size={13} /> : <CheckSquare size={13} />}
+                      <span>{isBatchSelected ? '已选中（点击取消）' : '点击勾选此件'}</span>
+                    </button>
+                  </div>
+                ) : reorderMode ? (
                   <div className="reorder-card-actions">
                     <button
                       type="button"

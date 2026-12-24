@@ -5954,3 +5954,241 @@ html[data-theme='dark'] .subcat-pill.active {
     font-size: 16px;
   }
 }
+
+/* ==================== V2.3 批量多选管理、穿衣月历视图与内联二次确认 ==================== */
+.inline-confirm-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.batch-manage-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.garment-card.is-selectable {
+  cursor: pointer;
+}
+
+.garment-card.is-batch-selected {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 30%, transparent) !important;
+}
+
+.batch-check-pill {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  z-index: 4;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.batch-check-pill.checked {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+
+.batch-select-foot {
+  border-top: 1px solid var(--border);
+  background: var(--surface-alt);
+  margin-top: auto;
+}
+
+.batch-select-toggle-btn {
+  width: 100%;
+  min-height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.batch-select-toggle-btn.checked {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--accent-deep);
+}
+
+/* 穿衣日记月历视图 */
+.diary-calendar-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.diary-cal-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.diary-cal-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.diary-cal-nav strong {
+  font-family: Georgia, 'Songti SC', serif;
+  font-size: 16px;
+  min-width: 108px;
+  text-align: center;
+}
+
+.diary-cal-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.diary-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.diary-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.diary-cal-cell {
+  position: relative;
+  min-height: 78px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.diary-cal-cell.is-pad {
+  border-color: transparent;
+  background: transparent;
+  cursor: default;
+}
+
+.diary-cal-cell:not(.is-pad):hover {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.diary-cal-cell.has-log {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+}
+
+.diary-cal-cell.is-today .diary-cal-day {
+  background: var(--ink);
+  color: var(--bg);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
+.diary-cal-day {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  align-self: flex-start;
+  line-height: 1.3;
+}
+
+.diary-cal-thumb {
+  position: relative;
+  width: 100%;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.diary-cal-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.diary-cal-thumb em {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.diary-cal-add-hint {
+  font-size: 14px;
+  color: var(--muted);
+  opacity: 0;
+  margin-bottom: 10px;
+  transition: opacity 0.15s ease;
+}
+
+.diary-cal-cell:hover .diary-cal-add-hint {
+  opacity: 0.7;
+}
+
+@media (max-width: 780px) {
+  .batch-manage-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .batch-manage-actions .btn-primary,
+  .batch-manage-actions .inline-confirm-group {
+    grid-column: 1 / -1;
+  }
+
+  .diary-cal-grid,
+  .diary-cal-weekdays {
+    gap: 4px;
+  }
+
+  .diary-cal-cell {
+    min-height: 62px;
+    padding: 3px;
+    border-radius: 9px;
+  }
+
+  .diary-cal-thumb {
+    height: 36px;
+  }
+}
